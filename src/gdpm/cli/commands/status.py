@@ -164,6 +164,9 @@ def status(plugin_slug: str | None, as_json: bool) -> None:
                 f"Run 'gdpm update' to update.[/yellow]"
             )
 
-        console.print(f"{header}\n{table}{update_msg}")
+        console.print(header)
+        console.print(table)
+        if update_msg:
+            console.print(update_msg)
 
     asyncio.run(_status())

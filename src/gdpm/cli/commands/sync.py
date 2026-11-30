@@ -92,7 +92,9 @@ def sync(frozen: bool, check: bool, no_cache: bool, yes: bool) -> None:
             if tag.source.endswith(f"/{tag.slug}") and tag.slug not in ctx.all_deps:
                 to_remove.add(tag.slug)
 
-    if not to_install and not to_remove:
+    missing_local = local_names - installed_by_dep
+
+    if not to_install and not to_remove and not missing_local:
         console.print("[green]✓[/green] Everything is up to date. Nothing to do.")
         return
 
@@ -104,9 +106,12 @@ def sync(frozen: bool, check: bool, no_cache: bool, yes: bool) -> None:
             lines.append(f"  [dim]Would install:[/dim] {name} {v}")
         for name in sorted(to_remove):
             lines.append(f"  [dim]Would remove:[/dim]  {name}")
+        for name in sorted(missing_local):
+            lines.append(f"  [dim]Would sync local:[/dim] {name}")
         lines.append(
             f"\n[yellow]Dry run complete.[/yellow] "
-            f"{len(to_install)} install, {len(to_remove)} remove."
+            f"{len(to_install)} install, {len(to_remove)} remove, "
+            f"{len(missing_local)} local."
         )
         console.print("\n".join(lines))
         return
@@ -124,6 +129,7 @@ def sync(frozen: bool, check: bool, no_cache: bool, yes: bool) -> None:
         svc = get_services(ctx)
         errors: list[str] = []
         lock_updates: dict[str, LockEntry] = {}
+        installed_lines: list[str] = []
 
         # 准备下载任务
         download_tasks: list[tuple[str, str, str]] = []
@@ -214,7 +220,6 @@ def sync(frozen: bool, check: bool, no_cache: bool, yes: bool) -> None:
                 )
 
             # 安装已下载的插件
-            installed_lines = []
             console.print()
             for name, ver, publisher, success, zip_path in results:
                 if not success or not zip_path:
@@ -268,6 +273,8 @@ def sync(frozen: bool, check: bool, no_cache: bool, yes: bool) -> None:
             summary.append(f"{removed_count} removed")
         if errors:
             summary.append(f"{len(errors)} errors")
+        if not summary:
+            summary.append("no changes")
 
         console.print(f"[green]✓[/green] Sync complete: {', '.join(summary)}")
 

@@ -14,6 +14,8 @@ Notes
 
 from __future__ import annotations
 
+from rich.markup import escape
+
 from gdpm.cli.common import console
 from gdpm.utils.version import is_compatible
 
@@ -101,16 +103,16 @@ def format_plugin_meta(
     lines = []
     parts = []
     if license_name:
-        parts.append(f"License: {license_name}")
+        parts.append(f"License: {escape(license_name)}")
     if stars:
         parts.append(f"Score: {stars}")
     meta = "  |  ".join(parts)
     if meta:
         lines.append(f"    [dim]{meta}[/dim]")
     if tags:
-        lines.append(f"    [dim]Tags: {', '.join(tags)}[/dim]")
+        lines.append(f"    [dim]Tags: {escape(', '.join(tags))}[/dim]")
     if store_url:
-        lines.append(f"    [dim]{store_url}[/dim]")
+        lines.append(f"    [dim]{escape(store_url)}[/dim]")
     return lines
 
 

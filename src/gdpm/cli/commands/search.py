@@ -18,6 +18,7 @@ from __future__ import annotations
 import asyncio
 
 import click
+from rich.markup import escape
 
 from gdpm.cli.base import GdpmCommand
 from gdpm.cli.common import console, is_template
@@ -108,12 +109,12 @@ def search(query: str, limit: int, sort: str, show_all: bool, as_json: bool) -> 
             add_route = f"{plugin.publisher_slug}/{plugin.slug}"
 
             lines = []
-            lines.append(f"  [bold cyan]{plugin.name}[/bold cyan]")
+            lines.append(f"  [bold cyan]{escape(plugin.name)}[/bold cyan]")
 
             desc = plugin.description.replace("\n", " ")[:100]
             if len(plugin.description) > 100:
                 desc += "..."
-            lines.append(f"    {desc}")
+            lines.append(f"    {escape(desc)}")
 
             meta = format_plugin_meta(
                 license_name=plugin.license,

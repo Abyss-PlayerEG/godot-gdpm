@@ -52,14 +52,14 @@ def godot_info() -> None:
                 name = godot.get("name", "")
                 version = godot.get("version", "")
                 path = godot.get("path", "")
-        except json.JSONDecodeError, TypeError:
+        except json.JSONDecodeError, TypeError, AttributeError:
             pass
 
     if not name:
         is_default = True
         default_id = get_default_engine()
         if default_id:
-            name, version = default_id.split("@", 1)
+            name, _, version = default_id.partition("@")
             path = resolve_engine_path(name, version)
 
     if not name:

@@ -57,7 +57,7 @@ def update(plugins: tuple[str, ...], latest: bool, check: bool, yes: bool) -> No
         ctx = get_project_context()
 
         if plugins:
-            targets = {p.split("/")[-1] for p in plugins}
+            targets = {p.strip("/").split("/")[-1] for p in plugins}
         else:
             targets = set(ctx.all_deps.keys())
 
@@ -141,8 +141,12 @@ def update(plugins: tuple[str, ...], latest: bool, check: bool, yes: bool) -> No
         finally:
             await svc.store.close()
 
+        for err in errors:
+            console.print(f"  [red]✗[/red] {err}")
+
         if not updates:
-            console.print("[green]✓[/green] All plugins are up to date.")
+            if not errors:
+                console.print("[green]✓[/green] All plugins are up to date.")
             return
 
         lines = [f"{len(updates)} update(s) available:"]

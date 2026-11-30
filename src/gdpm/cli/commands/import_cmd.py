@@ -161,7 +161,7 @@ def import_cmd(source: str, yes: bool) -> None:
                     if not publisher:
                         src = p.get("source", "")
                         if "/" in src:
-                            publisher = src.split("/")[-2]
+                            publisher = src.replace("store+", "").split("/")[-2]
 
                     if not publisher:
                         errors.append(f"Cannot resolve publisher for '{name}'")

@@ -15,6 +15,7 @@ from __future__ import annotations
 import asyncio
 
 import click
+from rich.markup import escape
 from rich.panel import Panel
 
 from gdpm.cli.base import GdpmCommand
@@ -83,21 +84,25 @@ def info(plugin_slug: str) -> None:
         # 组装详情面板内容
         info_lines = []
         info_lines.append(
-            f"[bold cyan]{detail.name}[/bold cyan]"
-            + (f"  [dim]{detail.latest_version}[/dim]" if detail.latest_version else "")
+            f"[bold cyan]{escape(detail.name)}[/bold cyan]"
+            + (
+                f"  [dim]{escape(detail.latest_version)}[/dim]"
+                if detail.latest_version
+                else ""
+            )
         )
         info_lines.append("")
-        info_lines.append(detail.description)
+        info_lines.append(escape(detail.description))
         info_lines.append("")
 
         if detail.author:
-            info_lines.append(f"  Author:     {detail.author}")
+            info_lines.append(f"  Author:     {escape(detail.author)}")
         if detail.license:
-            info_lines.append(f"  License:    {detail.license}")
+            info_lines.append(f"  License:    {escape(detail.license)}")
         if detail.homepage:
-            info_lines.append(f"  Store:      {detail.homepage}")
+            info_lines.append(f"  Store:      {escape(detail.homepage)}")
         if detail.tags:
-            info_lines.append(f"  Tags:       {', '.join(detail.tags)}")
+            info_lines.append(f"  Tags:       {escape(', '.join(detail.tags))}")
         info_lines.append("")
 
         # 模板类插件不可作为 addon 安装, 显示提示而非安装命令
@@ -116,7 +121,7 @@ def info(plugin_slug: str) -> None:
                 ver = v.get("version", "")
                 stable = "stable" if v.get("stable") == "True" else "pre"
                 date = v.get("created", "")
-                info_lines.append(f"    {ver}  {date}  [{stable}]")
+                info_lines.append(escape(f"    {ver}  {date}  [{stable}]"))
 
         console.print(
             Panel(

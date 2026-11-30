@@ -118,3 +118,226 @@ def test_open_without_id_uses_project_conf(tmp_path, monkeypatch) -> None:
     assert result.exit_code == 0
     assert "Opening conf-engine@1.0" in result.output
     assert launched["args"][0] == "/conf/Godot"
+
+
+# ---------- 无 ID 分支: 配置回退 / 默认引擎 / 错误提示 ----------
+
+
+def _patch_root_conf(tmp_path, monkeypatch, binary_path: str) -> None:
+    """写入项目钉子并打桩项目根."""
+    (tmp_path / ".engines-conf.json").write_text(
+        json.dumps({"godot": {"name": "eng", "version": "1.0", "path": binary_path}}),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(
+        "gdpm.cli.commands.godot.open.find_project_root", lambda: tmp_path
+    )
+
+
+def _patch_default(monkeypatch, default_id: str, resolved: str | None):
+    """打桩全局默认引擎与路径解析, 返回解析调用记录."""
+    monkeypatch.setattr(
+        "gdpm.config.global_config.get_default_engine", lambda: default_id
+    )
+    calls: list[tuple[str, str]] = []
+
+    def _resolve(name: str, version: str) -> str | None:
+        calls.append((name, version))
+        return resolved
+
+    monkeypatch.setattr("gdpm.cli.commands.godot.open.resolve_engine_path", _resolve)
+    return calls
+
+
+def _launch_recorder(monkeypatch, wait_ret=None, output: bytes = b""):
+    """打桩 Popen: 记录命令、可选回写输出并指定 wait 返回值."""
+
+    # pylint: disable-next=too-few-public-methods
+    class _Proc:
+        def wait(self, timeout: float | None = None) -> int | None:
+            del timeout
+            return wait_ret
+
+    launched: dict[str, list[str]] = {}
+
+    def _popen(args, **kwargs):
+        launched["args"] = list(args)
+        stdout = kwargs.get("stdout")
+        if stdout is not None and output:
+            stdout.write(output)
+            stdout.flush()
+        return _Proc()
+
+    monkeypatch.setattr("gdpm.cli.commands.godot.open.subprocess.Popen", _popen)
+    return launched
+
+
+def test_open_corrupt_conf_falls_back_to_default(tmp_path, monkeypatch) -> None:
+    """钉子文件损坏时回退全局默认引擎."""
+    (tmp_path / ".engines-conf.json").write_text("{ broken", encoding="utf-8")
+    monkeypatch.setattr(
+        "gdpm.cli.commands.godot.open.find_project_root", lambda: tmp_path
+    )
+    _patch_default(monkeypatch, "steam@4.7-stable", "/default/Godot")
+    launched = _launch_recorder(monkeypatch)
+
+    result = CliRunner().invoke(godot_open, [])
+
+    assert result.exit_code == 0, result.output
+    assert launched["args"][0] == "/default/Godot"
+    assert "Opening steam@4.7-stable" in result.output
+    assert "Opened steam@4.7-stable" in result.output
+
+
+def test_open_no_conf_uses_default_engine(tmp_path, monkeypatch) -> None:
+    """无钉子文件时直接走全局默认引擎."""
+    monkeypatch.setattr(
+        "gdpm.cli.commands.godot.open.find_project_root", lambda: tmp_path
+    )
+    _patch_default(monkeypatch, "steam@4.7-stable", "/default/Godot")
+    launched = _launch_recorder(monkeypatch)
+
+    result = CliRunner().invoke(godot_open, [])
+
+    assert result.exit_code == 0, result.output
+    assert launched["args"][0] == "/default/Godot"
+
+
+def test_open_without_any_engine_shows_error(tmp_path, monkeypatch) -> None:
+    """无钉子且无默认引擎时给出错误指引, 不启动进程."""
+    monkeypatch.setattr(
+        "gdpm.cli.commands.godot.open.find_project_root", lambda: tmp_path
+    )
+    _patch_default(monkeypatch, "", None)
+    monkeypatch.setattr("gdpm.cli.commands.godot.open.subprocess.Popen", _no_launch)
+
+    result = CliRunner().invoke(godot_open, [])
+
+    assert result.exit_code == 0, result.output
+    assert "No Godot engine configured." in result.output
+    assert "gdpm godot list -id" in result.output
+
+
+def test_open_default_id_without_at_sign(tmp_path, monkeypatch) -> None:
+    """默认引擎 id 缺 @ 时不崩溃, 按 (id, 空版本) 解析."""
+    monkeypatch.setattr(
+        "gdpm.cli.commands.godot.open.find_project_root", lambda: tmp_path
+    )
+    calls = _patch_default(monkeypatch, "solo", "/default/Godot")
+    launched = _launch_recorder(monkeypatch)
+
+    result = CliRunner().invoke(godot_open, [])
+
+    assert result.exit_code == 0, result.output
+    assert calls == [("solo", "")]
+    assert launched["args"][0] == "/default/Godot"
+    assert "Opening solo@" in result.output
+
+
+# ---------- --run / .app 包 ----------
+
+
+def test_open_run_omits_editor_flag(tmp_path, monkeypatch) -> None:
+    """--run 只给项目目录, 不带 -e."""
+    _patch_root_conf(tmp_path, monkeypatch, "/conf/Godot")
+    launched = _launch_recorder(monkeypatch)
+
+    result = CliRunner().invoke(godot_open, ["--run"])
+
+    assert result.exit_code == 0, result.output
+    assert launched["args"] == ["/conf/Godot", "--path", str(tmp_path)]
+    assert "-e" not in launched["args"]
+
+
+def test_open_app_bundle_resolves_macos_binary(tmp_path, monkeypatch) -> None:
+    """.app 包深入 Contents/MacOS/Godot 取真实二进制."""
+    app = tmp_path / "Godot.app"
+    macos_bin = app / "Contents" / "MacOS" / "Godot"
+    macos_bin.parent.mkdir(parents=True)
+    macos_bin.write_bytes(b"")
+    _patch_root_conf(tmp_path, monkeypatch, str(app))
+    launched = _launch_recorder(monkeypatch)
+
+    result = CliRunner().invoke(godot_open, [])
+
+    assert launched["args"][0] == str(macos_bin)
+    assert "Opened eng@1.0" in result.output
+
+
+def test_open_app_bundle_falls_back_to_stem_binary(tmp_path, monkeypatch) -> None:
+    """无 Godot 时回退同名二进制 (Godot_mono.app)."""
+    app = tmp_path / "Godot_mono.app"
+    macos_bin = app / "Contents" / "MacOS" / "Godot_mono"
+    macos_bin.parent.mkdir(parents=True)
+    macos_bin.write_bytes(b"")
+    _patch_root_conf(tmp_path, monkeypatch, str(app))
+    launched = _launch_recorder(monkeypatch)
+
+    CliRunner().invoke(godot_open, [])
+
+    assert launched["args"][0] == str(macos_bin)
+
+
+def test_open_app_bundle_without_binary_keeps_path(tmp_path, monkeypatch) -> None:
+    """.app 内无二进制时保留原路径 (由启动失败分支兜底)."""
+    app = tmp_path / "Godot.app"
+    (app / "Contents").mkdir(parents=True)
+    _patch_root_conf(tmp_path, monkeypatch, str(app))
+    launched = _launch_recorder(monkeypatch, wait_ret=1, output=b"no binary")
+
+    result = CliRunner().invoke(godot_open, [])
+
+    assert launched["args"][0] == str(app)
+    assert "Godot exited with code 1" in result.output
+
+
+# ---------- 启动结果处理 ----------
+
+
+def test_open_popen_failure_reports_error(tmp_path, monkeypatch) -> None:
+    """Popen 异常时输出错误而非崩溃."""
+
+    def _boom(*args, **kwargs):
+        del args, kwargs
+        raise OSError("boom")
+
+    monkeypatch.setattr(
+        "gdpm.cli.commands.godot.open.find_project_root", lambda: tmp_path
+    )
+    _patch_root_conf(tmp_path, monkeypatch, "/conf/Godot")
+    monkeypatch.setattr("gdpm.cli.commands.godot.open.subprocess.Popen", _boom)
+
+    result = CliRunner().invoke(godot_open, [])
+
+    assert result.exit_code == 0, result.output
+    assert "Failed to open Godot: boom" in result.output
+    assert "Opened" not in result.output
+
+
+def test_open_nonzero_exit_prints_output_tail(tmp_path, monkeypatch) -> None:
+    """启动失败回显输出尾部 (最多 20 行) 并带退出码."""
+    _patch_root_conf(tmp_path, monkeypatch, "/conf/Godot")
+    lines = b"".join(f"line-{i:02d}\n".encode() for i in range(1, 26))
+    launched = _launch_recorder(monkeypatch, wait_ret=3, output=lines)
+
+    result = CliRunner().invoke(godot_open, [])
+
+    assert launched["args"][0] == "/conf/Godot"
+    assert "line-25" in result.output
+    assert "line-06" in result.output
+    assert "line-05" not in result.output
+    assert "line-01" not in result.output
+    assert "Error: Godot exited with code 3" in result.output
+    assert "Opened" not in result.output
+
+
+def test_open_zero_exit_prints_output(tmp_path, monkeypatch) -> None:
+    """秒内自行退出且成功时补打其输出."""
+    _patch_root_conf(tmp_path, monkeypatch, "/conf/Godot")
+    _launch_recorder(monkeypatch, wait_ret=0, output=b"script done\n")
+
+    result = CliRunner().invoke(godot_open, ["--run"])
+
+    assert result.exit_code == 0, result.output
+    assert "script done" in result.output
+    assert "Opened eng@1.0" in result.output

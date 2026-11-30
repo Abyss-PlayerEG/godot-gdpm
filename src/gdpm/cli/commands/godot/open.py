@@ -73,7 +73,7 @@ def godot_open(engine_id: str | None, run: bool) -> None:
         if not binary:
             default_id = get_default_engine()
             if default_id:
-                name, version = default_id.split("@", 1)
+                name, _, version = default_id.partition("@")
                 binary = resolve_engine_path(name, version)
                 engine_name = name
                 engine_ver = version
