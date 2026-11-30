@@ -4,22 +4,28 @@ gdpm remove 命令测试.
 - tag 身份解析: 目录名与 slug 不同时仍能删除 (回归: 解压 zip 自带文件夹名).
 - 目录缺失: 依赖照常解绑但如实提示磁盘未动.
 - 直接目录名: 兼容无 tag 的老布局.
+- 匹配回退: store+ 后缀 / local+ 标记 / 精确匹配优先于回退.
 """
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from pathlib import Path
 
 from click.testing import CliRunner
 
 from gdpm.cli.commands.remove import remove
 
-if TYPE_CHECKING:
-    from pathlib import Path
 
-
-def _make_project(tmp_path: Path, monkeypatch) -> None:
+def _make_project(tmp_path: Path, monkeypatch, *, local: bool = False) -> None:
     monkeypatch.chdir(tmp_path)
+    if local:
+        dep_line = "human-skeleton-2d = { local = true }\n"
+        lock_version, lock_source = "local", "local"
+    else:
+        dep_line = (
+            'human-skeleton-2d = { version = "1.1.3", publisher = "renevanderark" }\n'
+        )
+        lock_version, lock_source = "1.1.3", "store+renevanderark/human-skeleton-2d"
     (tmp_path / "gdproject.toml").write_text(
         "[project]\n"
         'name = "demo"\n'
@@ -28,8 +34,7 @@ def _make_project(tmp_path: Path, monkeypatch) -> None:
         'license = "MIT"\n'
         'addons_dir = "addons"\n'
         "\n"
-        "[dependencies]\n"
-        'human-skeleton-2d = { version = "1.1.3", publisher = "renevanderark" }\n',
+        "[dependencies]\n" + dep_line,
         encoding="utf-8",
     )
     (tmp_path / "gdpm.lock").write_text(
@@ -38,8 +43,8 @@ def _make_project(tmp_path: Path, monkeypatch) -> None:
         "\n"
         "[[package]]\n"
         'name = "human-skeleton-2d"\n'
-        'version = "1.1.3"\n'
-        'source = "store+renevanderark/human-skeleton-2d"\n',
+        f'version = "{lock_version}"\n'
+        f'source = "{lock_source}"\n',
         encoding="utf-8",
     )
 
@@ -94,3 +99,66 @@ def test_remove_matches_direct_directory_name(tmp_path: Path, monkeypatch) -> No
     assert result.exit_code == 0, result.output
     assert not addon.exists()
     assert "No addons/ directory matched" not in result.output
+
+
+def test_remove_matches_store_tag_by_slug_suffix(tmp_path: Path, monkeypatch) -> None:
+    """tag 发布者与输入不符时按 store+ 后缀回退匹配."""
+    _make_project(tmp_path, monkeypatch)
+    addon = tmp_path / "addons" / "skeleleton-2d-asset"
+    addon.mkdir(parents=True)
+    (addon / "tag.gdpm").write_text(
+        "store+someone-else/human-skeleton-2d", encoding="utf-8"
+    )
+
+    result = CliRunner().invoke(remove, ["-y", "renevanderark/human-skeleton-2d"])
+
+    assert result.exit_code == 0, result.output
+    assert "Removed" in result.output
+    assert not addon.exists()
+    assert "No addons/ directory matched" not in result.output
+
+
+def test_remove_matches_local_tag(tmp_path: Path, monkeypatch) -> None:
+    """local+ 标记的本地插件目录按 tag 匹配删除."""
+    _make_project(tmp_path, monkeypatch, local=True)
+    addon = tmp_path / "addons" / "renamed-local-dir"
+    addon.mkdir(parents=True)
+    (addon / "tag.gdpm").write_text("local+human-skeleton-2d", encoding="utf-8")
+
+    result = CliRunner().invoke(remove, ["-y", "human-skeleton-2d"])
+
+    assert result.exit_code == 0, result.output
+    assert "Removed" in result.output
+    assert not addon.exists()
+    assert "No addons/ directory matched" not in result.output
+
+
+def test_remove_prefers_exact_tag_match(tmp_path: Path, monkeypatch) -> None:
+    """同 slug 多个候选时, 发布者精确匹配优先于后缀回退."""
+    _make_project(tmp_path, monkeypatch)
+    addons = tmp_path / "addons"
+    suffix = addons / "aaa-suffix-candidate"
+    suffix.mkdir(parents=True)
+    (suffix / "tag.gdpm").write_text(
+        "store+someone-else/human-skeleton-2d", encoding="utf-8"
+    )
+    exact = addons / "zzz-exact-candidate"
+    exact.mkdir(parents=True)
+    (exact / "tag.gdpm").write_text(
+        "store+renevanderark/human-skeleton-2d", encoding="utf-8"
+    )
+    # 固定 iterdir 顺序 (后缀候选在前), 使优先级断言不依赖文件系统
+    original_iterdir = Path.iterdir
+
+    def _ordered_iterdir(self: Path):
+        if self == addons:
+            return iter(sorted(original_iterdir(self), key=lambda p: p.name))
+        return original_iterdir(self)
+
+    monkeypatch.setattr(Path, "iterdir", _ordered_iterdir)
+
+    result = CliRunner().invoke(remove, ["-y", "renevanderark/human-skeleton-2d"])
+
+    assert result.exit_code == 0, result.output
+    assert not exact.exists()
+    assert suffix.exists()

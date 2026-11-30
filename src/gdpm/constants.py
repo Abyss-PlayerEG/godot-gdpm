@@ -26,7 +26,6 @@ DEVELOPER = "playereg"
 REPO_URL = "https://github.com/Abyss-PlayerEG/godot-gdpm"
 WEBSITE_REPO_URL = "https://github.com/Abyss-PlayerEG/gdpm-website"
 OFFICIAL_SITE_URL = "https://gdpm.playereg.top"
-ISSUES_URL = "https://github.com/Abyss-PlayerEG/godot-gdpm/issues"
 GITHUB_API_URL = "https://api.github.com/repos/Abyss-PlayerEG/godot-gdpm/"
 # Godot 下载镜像 (gdpm 唯一通道, 写死无配置项):
 # 引擎下载与 versions.json 均走此地址, 官方接口不在客户端保留

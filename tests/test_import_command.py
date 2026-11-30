@@ -112,7 +112,7 @@ def _invoke(
     monkeypatch.setattr("gdpm.cli.commands.import_cmd.StoreClient", lambda: store)
     monkeypatch.setattr(
         "gdpm.cli.commands.import_cmd.PluginManager",
-        lambda addons_dir, cache, store_: manager,
+        lambda addons_dir, cache, _store: manager,
     )
     monkeypatch.setattr(
         "gdpm.cli.commands.import_cmd.read_global_config",

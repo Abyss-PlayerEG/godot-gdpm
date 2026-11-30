@@ -1,22 +1,20 @@
 """
 CLI 展示工具
 
-- 提供插件版本兼容性与元数据的格式化/打印函数, 以及 JSON 输出工具.
+- 提供插件版本兼容性与元数据的格式化行.
 
 ----
 
 Notes
 ----
-- format_version_info / display_version_info: 版本与兼容性信息.
-- format_plugin_meta / display_plugin_meta: 插件元数据.
-- output_json: JSON 输出.
+- format_version_info: 版本与兼容性信息.
+- format_plugin_meta: 插件元数据.
 """
 
 from __future__ import annotations
 
 from rich.markup import escape
 
-from gdpm.cli.common import console
 from gdpm.utils.version import is_compatible
 
 
@@ -114,71 +112,3 @@ def format_plugin_meta(
     if store_url:
         lines.append(f"    [dim]{escape(store_url)}[/dim]")
     return lines
-
-
-def display_version_info(
-    ver: str,
-    min_godot: str,
-    max_godot: str,
-    project_godot: str = "",
-) -> None:
-    """
-    打印版本与兼容性信息.
-
-    ----
-
-    Parameters
-    ----
-    ver : str
-        插件版本号.
-    min_godot : str
-        最低 Godot 版本.
-    max_godot : str
-        最高 Godot 版本.
-    project_godot : str, optional
-        项目 Godot 版本.
-    """
-    lines = format_version_info(ver, min_godot, max_godot, project_godot)
-    console.print("\n".join(lines))
-
-
-def display_plugin_meta(
-    license_name: str = "",
-    stars: int = 0,
-    tags: list[str] | None = None,
-    store_url: str = "",
-) -> None:
-    """
-    打印插件元数据.
-
-    ----
-
-    Parameters
-    ----
-    license_name : str, optional
-        许可证名称.
-    stars : int, optional
-        商店评分或星数.
-    tags : list[str] | None, optional
-        标签列表.
-    store_url : str, optional
-        商店页面地址.
-    """
-    lines = format_plugin_meta(license_name, stars, tags, store_url)
-    console.print("\n".join(lines))
-
-
-def output_json(data: object) -> None:
-    """
-    以 JSON 格式打印数据.
-
-    ----
-
-    Parameters
-    ----
-    data : object
-        可被 json 序列化的数据.
-    """
-    import json
-
-    console.print(json.dumps(data, indent=2, ensure_ascii=False))

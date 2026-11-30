@@ -70,6 +70,12 @@ def test_parse_version_invalid_raises() -> None:
         parse_version("1.0.0-stable")
 
 
+def test_parse_version_normalizes_invalid_input() -> None:
+    """非 PEP 440 输入经规范化回退 0.0.0, 不抛异常."""
+    assert parse_version("abc") == Version("0.0.0")
+    assert parse_version("") == Version("0.0.0")
+
+
 def test_parse_specifier_set_normalizes() -> None:
     """约束解析前先规范化."""
     assert parse_specifier_set("^1.0.0") == SpecifierSet(">=1.0.0,<2.0.0")

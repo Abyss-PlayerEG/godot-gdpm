@@ -63,11 +63,12 @@ def _run(name: str, cmd: list[str]) -> bool:
 def check_vulture() -> bool:
     """Run vulture dead code detector."""
     header("vulture (dead code)")
-    paths = [str(SRC_DIR), str(SCRIPTS_DIR)]
+    paths = [str(SRC_DIR), str(SCRIPTS_DIR), str(TESTS_DIR)]
     whitelist = PROJECT_DIR / ".vulture_whitelist.py"
     if whitelist.exists():
         paths.append(str(whitelist))
-    return run(["uv", "run", "vulture", "--min-confidence", "80", *paths]) == 0
+    # 60%: vulture 对未使用函数只给 60% 置信度, 80% 门槛会漏掉全部死函数
+    return run(["uv", "run", "vulture", "--min-confidence", "60", *paths]) == 0
 
 
 def check_test() -> bool:

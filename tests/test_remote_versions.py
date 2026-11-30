@@ -151,11 +151,10 @@ def test_version_filter_shows_old_versions() -> None:
 
 
 def test_version_filter_intersects_stable() -> None:
-    """-V 与 stable-only 取交集."""
-    page_items, total_pages, _ = _paginate_remote(_sample_releases(), "4.1", False, 1)
+    """-V 前缀只命中预发布时, 与 stable-only 取交集为空."""
+    page_items, total_pages, _ = _paginate_remote(_sample_releases(), "4.10", False, 1)
+    assert page_items == []
     assert total_pages == 1
-    # 前缀 4.1 且 stable: 4.12, 4.16 (4.10-rc2 等被 stable-only 排除)
-    assert [r.tag for r in page_items] == ["4.12-stable", "4.16-stable"]
 
 
 def test_default_shows_only_stable_and_paginates() -> None:

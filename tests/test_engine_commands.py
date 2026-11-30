@@ -64,9 +64,9 @@ def _patch_binary(
     binary.write_bytes(b"")
     monkeypatch.setattr("gdpm.utils.godot.detect_godot_binary", lambda path: path)
     if version is None:
-        monkeypatch.setattr("gdpm.utils.godot.get_godot_version", lambda b: "")
+        monkeypatch.setattr("gdpm.utils.godot.get_godot_version", lambda _b: "")
     else:
-        monkeypatch.setattr("gdpm.utils.godot.get_godot_version", lambda b: version)
+        monkeypatch.setattr("gdpm.utils.godot.get_godot_version", lambda _b: version)
     return binary
 
 
