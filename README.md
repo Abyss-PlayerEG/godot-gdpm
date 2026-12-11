@@ -53,10 +53,10 @@ gdpm sync
 
 ## Coverage
 
-![Coverage](https://raw.githubusercontent.com/Abyss-PlayerEG/godot-gdpm/output/coverage.svg)
+![Coverage](https://raw.githubusercontent.com/Abyss-PlayerEG/godot-gdpm-assets/main/coverage.svg)
 
-Refreshed by CI on every push to `main` — the chart lives on the
-[`output`](https://github.com/Abyss-PlayerEG/godot-gdpm/tree/output) branch.
+Refreshed by CI on every push to `main` — the chart lives in the
+[`godot-gdpm-assets`](https://github.com/Abyss-PlayerEG/godot-gdpm-assets) repository.
 
 ## Documentation
 
