@@ -200,3 +200,11 @@ def test_render_entries_have_explicit_english() -> None:
     for table in (i18n._COMMANDS, i18n._CATEGORIES, i18n._UI):
         missing = [key for key, entry in table.items() if not entry.get("en")]
         assert not missing, f"缺 en 词条: {missing}"
+
+
+def test_unknown_keys_fall_back_gracefully() -> None:
+    """未知键回退: command_help→None, option_help→原文, category_name→键名."""
+    assert i18n.command_help("no.such.command") is None
+    assert i18n.option_help("No Such Option") == "No Such Option"
+    # category_name 先解析语言再查表, 显式传 lang 避免读真实配置
+    assert i18n.category_name("no-such-category", "en") == "no-such-category"

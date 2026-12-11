@@ -335,6 +335,7 @@ def _add_local(plugins: tuple[str, ...], yes: bool = False) -> None:
     packed = 0
     skipped = 0
     renamed = 0
+    renamed_from: list[str] = []
 
     for name in targets:
         plugin_dir = ctx.addons_dir / name
@@ -364,6 +365,7 @@ def _add_local(plugins: tuple[str, ...], yes: bool = False) -> None:
                 f"[green]✓[/green] Renamed [bold]{existing_name}[/bold] "
                 f"→ [bold]{name}[/bold]"
             )
+            renamed_from.append(existing_name)
             renamed += 1
             continue
 
@@ -397,6 +399,10 @@ def _add_local(plugins: tuple[str, ...], yes: bool = False) -> None:
 
         lock_path = find_lockfile(ctx.root)
         lock_entries = {e.name: e for e in read_lockfile(lock_path)}
+
+        # 改名迁移: 旧键从锁中一并移除, 避免残留孤儿条目
+        for old_name in renamed_from:
+            lock_entries.pop(old_name, None)
 
         for name in targets:
             plugin_dir = ctx.addons_dir / name

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
 from click.testing import CliRunner
 
 from gdpm.cli.commands.config.open import config_open
@@ -185,3 +186,121 @@ def test_set_cache_dir_expands_user(tmp_path: Path, monkeypatch) -> None:
 
     assert "reset to default" in reset.output
     assert not config_path.exists()
+
+
+def test_set_config_value_unknown_key_raises(tmp_path, monkeypatch) -> None:
+    """直接 API 调用未知键: 抛 ValueError (CLI 层在上游已拦截)."""
+    _patch(tmp_path, monkeypatch)
+
+    with pytest.raises(ValueError, match="unknown config key"):
+        global_config.set_config_value("bogus_key", "x")
+
+
+def test_set_config_value_delete_missing_section_is_noop(tmp_path, monkeypatch) -> None:
+    """删除键但配置无对应段: 文件原样不动."""
+    config_path = _patch(tmp_path, monkeypatch)
+    config_path.write_text('[project]\nname = "x"\n', encoding="utf-8")
+    before = config_path.read_bytes()
+
+    global_config.set_config_value("default_engine", None)
+
+    assert config_path.read_bytes() == before
+
+
+def test_set_config_value_delete_keeps_siblings(tmp_path, monkeypatch) -> None:
+    """删键只删目标行: 段内其他键与段头保留."""
+    config_path = _patch(tmp_path, monkeypatch)
+    config_path.write_text(
+        '[defaults]\ndefault_engine = "a@1.0"\ngodot_path = "/opt"\n',
+        encoding="utf-8",
+    )
+
+    global_config.set_config_value("default_engine", None)
+
+    text = config_path.read_text(encoding="utf-8")
+    assert "default_engine" not in text
+    assert 'godot_path = "/opt"' in text
+    assert "[defaults]" in text
+
+
+def test_set_config_value_replaces_in_place(tmp_path, monkeypatch) -> None:
+    """已有键原位替换: 注释与他段保留, 不产生重复键行."""
+    config_path = _patch(tmp_path, monkeypatch)
+    config_path.write_text(
+        '[defaults]\n# keep me\ndefault_engine = "old@1.0"\n\n[store]\nx = 1\n',
+        encoding="utf-8",
+    )
+
+    global_config.set_config_value("default_engine", "new@2.0")
+
+    text = config_path.read_text(encoding="utf-8")
+    assert 'default_engine = "new@2.0"' in text
+    assert "old@1.0" not in text
+    assert "# keep me" in text
+    assert text.count("default_engine =") == 1
+    assert "[store]" in text
+
+
+def test_set_config_value_inserts_missing_key_into_section(
+    tmp_path, monkeypatch
+) -> None:
+    """段存在但键缺失: 追加到段尾空行之前, 不越界到他段."""
+    config_path = _patch(tmp_path, monkeypatch)
+    config_path.write_text(
+        '[defaults]\ngodot_path = "/opt"\n\n[store]\ny = 2\n',
+        encoding="utf-8",
+    )
+
+    global_config.set_config_value("default_engine", "a@1.0")
+
+    text = config_path.read_text(encoding="utf-8")
+    assert 'default_engine = "a@1.0"' in text
+    assert text.index("default_engine") < text.index("[store]")
+    assert 'godot_path = "/opt"' in text
+
+
+def test_set_config_value_dedupes_duplicate_keys(tmp_path, monkeypatch) -> None:
+    """历史重复键行: 替换时收敛为单行."""
+    config_path = _patch(tmp_path, monkeypatch)
+    config_path.write_text(
+        '[defaults]\ndefault_engine = "dup1@1.0"\ndefault_engine = "dup2@1.0"\n',
+        encoding="utf-8",
+    )
+
+    global_config.set_config_value("default_engine", "new@2.0")
+
+    text = config_path.read_text(encoding="utf-8")
+    assert text.count("default_engine =") == 1
+    assert 'default_engine = "new@2.0"' in text
+
+
+def test_open_oserror_prints_config_path(tmp_path, monkeypatch) -> None:
+    """打开目录失败 (OSError): 提示错误并回显配置路径."""
+    _patch(tmp_path, monkeypatch)
+
+    def _boom(*args, **kwargs):
+        del args, kwargs
+        raise OSError("xdg-open missing")
+
+    monkeypatch.setattr("gdpm.cli.commands.config.open.subprocess.Popen", _boom)
+
+    result = CliRunner().invoke(config_open, [])
+
+    assert result.exit_code == 0, result.output
+    assert "Failed to open directory" in result.output
+    assert "Config path:" in result.output
+    assert str(tmp_path / "config.toml") in result.output
+
+
+def test_set_unsupported_language_rejected(tmp_path, monkeypatch) -> None:
+    """非法 language: 报错列出支持值, 且不写配置 (85-90)."""
+    config_path = _patch(tmp_path, monkeypatch)
+    config_path.write_text("[defaults]\n", encoding="utf-8")
+    before = config_path.read_bytes()
+
+    result = CliRunner().invoke(config_set, ["language", "klingon"])
+
+    assert result.exit_code == 0
+    assert "unsupported language" in result.output
+    assert "Supported:" in result.output
+    assert config_path.read_bytes() == before

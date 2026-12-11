@@ -2,11 +2,15 @@
 download_file_chunked 分片下载测试.
 
 用本地 HTTP 服务器验证: 4 片并行内容正确, 进度回调到满,
-不支持 Range 时回退单流, 原 download_file 行为不变.
+不支持 Range 时回退单流, 原 download_file 行为不变;
+韧性路径: HEAD 探测抛异常被吞回退、Range 假象 (回 200) 报错回退、
+切片中途失败清理半成品并回退、字节数与 total 不符报 incomplete 并清理.
 """
 
 from __future__ import annotations
 
+import itertools
+import math
 import threading
 from concurrent.futures import ThreadPoolExecutor as _RealExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -17,21 +21,42 @@ import pytest
 from gdpm.utils.download import CHUNK_COUNT, download_file, download_file_chunked
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+    from concurrent.futures import Future
     from pathlib import Path
 
 PAYLOAD = bytes(range(256)) * 4096  # 1 MiB, 可被 4 整除
 
+_RANGE_SEQ_LOCK = threading.Lock()  # Range 请求到达序号的跨线程保护
+
 
 class _RangeHandler(BaseHTTPRequestHandler):
-    """支持 Range 的最小 HTTP 处理器, support_range 由子类控制."""
+    """支持 Range 的最小 HTTP 处理器, 故障变体由类属性开关控制."""
 
     payload = PAYLOAD
     support_range = True
+    head_broken = False  # HEAD 不回响应即断连 (探测阶段抛异常)
+    range_ignored = False  # HEAD 声称支持 Range, Range 请求却回 200 全量
+    fail_range_at: int | None = None  # 第 N 个 Range 请求不回响应即断连
+    oversized_range = False  # Range 请求回整个文件 (写入超出声称 total)
+    short_body: int | None = None  # 自洽短 body: 少发字节且 Content-Length 自洽
+    _range_seq = 0  # Range 请求到达序号, 跨连接共享, 由 _RANGE_SEQ_LOCK 保护
 
     def log_message(self, *args: object) -> None:
         pass
 
+    @classmethod
+    def _next_range_seq(cls) -> int:
+        with _RANGE_SEQ_LOCK:
+            cls._range_seq += 1
+            return cls._range_seq
+
     def do_HEAD(self) -> None:
+        if self.head_broken:
+            # 不回响应直接断连: 客户端探测阶段抛异常, 用于验证吞异常回退
+            # pylint: disable-next=attribute-defined-outside-init
+            self.close_connection = True
+            return
         self.send_response(200)
         self.send_header("Content-Length", str(len(self.payload)))
         if self.support_range:
@@ -41,11 +66,30 @@ class _RangeHandler(BaseHTTPRequestHandler):
     def do_GET(self) -> None:
         rng = self.headers.get("Range")
         if rng and self.support_range:
+            if (
+                self.fail_range_at is not None
+                and self._next_range_seq() == self.fail_range_at
+            ):
+                # 第 N 个 Range 请求: 不回响应直接断连 (切片传输层报错)
+                # pylint: disable-next=attribute-defined-outside-init
+                self.close_connection = True
+                return
+            if self.range_ignored:
+                # 声称支持 Range, 对 Range 请求却回 200 全量 (假象)
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(self.payload)))
+                self.end_headers()
+                self.wfile.write(self.payload)
+                return
             spec = rng.split("=", 1)[1]
             start_s, end_s = spec.split("-", 1)
             start = int(start_s)
             end = int(end_s)
             part = self.payload[start : end + 1]
+            if self.oversized_range:
+                part = self.payload  # 声称按 Range 返回, 实际回整个文件
+            if self.short_body is not None:
+                part = part[: self.short_body]  # 少发但长度字段与实发一致
             self.send_response(206)
             self.send_header(
                 "Content-Range", f"bytes {start}-{end}/{len(self.payload)}"
@@ -54,14 +98,36 @@ class _RangeHandler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(part)
         else:
+            body = self.payload
+            if self.short_body is not None:
+                body = body[: self.short_body]
             self.send_response(200)
-            self.send_header("Content-Length", str(len(self.payload)))
+            self.send_header("Content-Length", str(len(body)))
             self.end_headers()
-            self.wfile.write(self.payload)
+            self.wfile.write(body)
 
 
-def _serve(support_range: bool) -> tuple[ThreadingHTTPServer, str]:
-    handler = type("Handler", (_RangeHandler,), {"support_range": support_range})
+def _serve(
+    support_range: bool,
+    *,
+    head_broken: bool = False,
+    range_ignored: bool = False,
+    fail_range_at: int | None = None,
+    oversized_range: bool = False,
+    short_body: int | None = None,
+) -> tuple[ThreadingHTTPServer, str]:
+    handler = type(
+        "Handler",
+        (_RangeHandler,),
+        {
+            "support_range": support_range,
+            "head_broken": head_broken,
+            "range_ignored": range_ignored,
+            "fail_range_at": fail_range_at,
+            "oversized_range": oversized_range,
+            "short_body": short_body,
+        },
+    )
     # 8 片并发连接突发需要更大 backlog (默认 5 会偶发拒绝连接);
     # 仅在构造期间生效, 随即还原, 不污染整个测试会话 (维度6)
     original_queue_size = ThreadingHTTPServer.request_queue_size
@@ -70,7 +136,9 @@ def _serve(support_range: bool) -> tuple[ThreadingHTTPServer, str]:
         server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
     finally:
         ThreadingHTTPServer.request_queue_size = original_queue_size
-    threading.Thread(target=server.serve_forever, daemon=True).start()
+    threading.Thread(
+        target=server.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True
+    ).start()
     url = f"http://127.0.0.1:{server.server_address[1]}/file.bin"
     return server, url
 
@@ -260,3 +328,161 @@ def test_workers_clamped_to_max_slices(tmp_path: Path) -> None:
 
     assert path.read_bytes() == PAYLOAD
     assert {i for i in events if i is not None} == set(range(32))
+
+
+def test_plain_download_on_progress_args(tmp_path: Path) -> None:
+    """单流下载的 on_progress: 逐块调用, 递增, total 恒为文件大小."""
+    server, url = _serve(support_range=True)
+    calls: list[tuple[int, int, float]] = []
+    try:
+        path = download_file(
+            url, tmp_path, on_progress=lambda d, t, s: calls.append((d, t, s))
+        )
+    finally:
+        server.shutdown()
+
+    assert path.read_bytes() == PAYLOAD
+    assert calls
+    assert all(total == len(PAYLOAD) for _, total, _ in calls)
+    downloaded_seq = [done for done, _, _ in calls]
+    assert downloaded_seq[0] > 0
+    assert all(a < b for a, b in itertools.pairwise(downloaded_seq))
+    assert downloaded_seq[-1] == len(PAYLOAD)
+    assert all(math.isfinite(speed) and speed >= 0 for _, _, speed in calls)
+
+
+def test_head_probe_error_falls_back_to_single_stream(tmp_path: Path) -> None:
+    """HEAD 探测抛异常被吞: 不进入分片, 发回退信号后单流下载仍成功."""
+    server, url = _serve(support_range=True, head_broken=True)
+    events: list[int | None] = []
+    try:
+        path = download_file_chunked(
+            url, tmp_path, on_slice=lambda i, d, t: events.append(i)
+        )
+    finally:
+        server.shutdown()
+
+    assert path.read_bytes() == PAYLOAD
+    assert events == [None]
+
+
+def test_range_ignored_raises_and_falls_back(tmp_path: Path, monkeypatch) -> None:
+    """Range 请求被回 200: 切片抛 range request failed OSError, 回退单流后内容仍正确."""
+    captured: list[BaseException] = []
+
+    # pylint: disable-next=too-few-public-methods
+    class _ErrResult:
+        """future.result() 包装: 记录上抛的切片异常后原样重抛."""
+
+        def __init__(self, fut: Future[object]) -> None:
+            self._fut = fut
+
+        def result(self, timeout: object = None) -> object:
+            try:
+                return self._fut.result()
+            except BaseException as exc:
+                captured.append(exc)
+                raise
+
+    class _ErrExecutor:
+        """真线程池: 让 future.result() 抛出的切片异常可被测试观测."""
+
+        def __init__(self, max_workers: int | None = None) -> None:
+            self._pool = _RealExecutor(max_workers=max_workers)
+
+        def __enter__(self) -> Self:
+            return self
+
+        def __exit__(self, *exc: object) -> None:
+            self.shutdown()
+
+        def submit(self, fn: object, *args: object, **kwargs: object) -> _ErrResult:
+            return _ErrResult(self._pool.submit(fn, *args, **kwargs))
+
+        def shutdown(self, wait: bool = True, cancel_futures: bool = False) -> None:
+            self._pool.shutdown(wait=wait, cancel_futures=cancel_futures)
+
+    monkeypatch.setattr("gdpm.utils.download.ThreadPoolExecutor", _ErrExecutor)
+    server, url = _serve(support_range=True, range_ignored=True)
+    try:
+        path = download_file_chunked(url, tmp_path)
+    finally:
+        server.shutdown()
+
+    assert path.read_bytes() == PAYLOAD
+    range_errors = [
+        exc
+        for exc in captured
+        if isinstance(exc, OSError) and "range request failed: HTTP 200" in str(exc)
+    ]
+    assert range_errors, f"未捕获到 range request failed 异常: {captured!r}"
+
+
+def test_slice_failure_cleans_partial_and_falls_back(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """第 2 个 Range 断连: 清理半成品 + 回退信号 + 单流回退成功."""
+    real_download_file = download_file
+    fallback_probe: list[bool] = []
+
+    def _spy_download_file(
+        url: str,
+        dest: Path,
+        *,
+        filename: str = "",
+        on_progress: Callable[[int, int, float], None] | None = None,
+        timeout: float = 300,
+        verify: bool = True,
+    ) -> Path:
+        fallback_probe.append(bool(filename) and (dest / filename).exists())
+        return real_download_file(
+            url,
+            dest,
+            filename=filename,
+            on_progress=on_progress,
+            timeout=timeout,
+            verify=verify,
+        )
+
+    monkeypatch.setattr("gdpm.utils.download.download_file", _spy_download_file)
+    server, url = _serve(support_range=True, fail_range_at=2)
+    events: list[int | None] = []
+    try:
+        path = download_file_chunked(
+            url, tmp_path, on_slice=lambda i, d, t: events.append(i)
+        )
+    finally:
+        server.shutdown()
+
+    assert path.read_bytes() == PAYLOAD  # ① 回退后最终文件完整
+    assert events and events[-1] is None  # ② 回退信号最后发出
+    assert events.count(None) == 1
+    assert fallback_probe == [False]  # ③ 回退入口处半成品已删
+    assert {p.name for p in tmp_path.iterdir()} == {"file.bin"}
+
+
+def test_oversized_slice_raises_incomplete_and_cleans(tmp_path: Path) -> None:
+    """Range 响应超出声称 total: 尺寸不符报 incomplete download 且半成品被清理."""
+    server, url = _serve(support_range=True, oversized_range=True)
+    try:
+        with pytest.raises(OSError, match=r"incomplete download: \d+/\d+ bytes"):
+            download_file_chunked(url, tmp_path)
+    finally:
+        server.shutdown()
+
+    assert not (tmp_path / "file.bin").exists()
+
+
+def test_short_body_reported_as_incomplete(tmp_path: Path) -> None:
+    """自洽短 body: 切片收不满 → 回退单流仍短 → 按 HEAD 总量报 incomplete 并清理.
+
+    服务器每个响应都自洽 (Content-Length 与实发一致) 但少于 HEAD 声称的
+    总量 —— 旧实现靠 truncate 预分配使 stat 恒等于 total, 损坏文件静默通过.
+    """
+    server, url = _serve(support_range=True, short_body=1000)
+    try:
+        with pytest.raises(OSError, match="incomplete download"):
+            download_file_chunked(url, tmp_path, filename="short.bin", workers=8)
+    finally:
+        server.shutdown()
+    assert not (tmp_path / "short.bin").exists()

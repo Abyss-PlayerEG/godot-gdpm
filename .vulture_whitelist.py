@@ -53,6 +53,7 @@ log_message
 do_HEAD
 do_GET
 request_queue_size
+close_connection
 
 # Test double stores the future for realism but never reads it back
 _fut

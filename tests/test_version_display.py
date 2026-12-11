@@ -8,6 +8,7 @@ beta2/dev3 一律显示成 [beta]/[dev], 无法区分第几轮.
 from __future__ import annotations
 
 import pytest
+from click.testing import CliRunner
 
 from gdpm.cli.app import _version_text
 
@@ -43,3 +44,13 @@ def test_version_text_tag_without_number(monkeypatch) -> None:
     monkeypatch.setattr("gdpm.cli.app.__tag__", "beta")
 
     assert "[beta]" in _version_text().plain
+
+
+def test_version_flag_callback_prints_and_exits() -> None:
+    """--version eager 回调: 打印版本文本并退出 (175-176)."""
+    from gdpm.cli.app import main
+
+    result = CliRunner().invoke(main, ["--version"], prog_name="gdpm")
+
+    assert result.exit_code == 0
+    assert "gdpm v" in result.output
