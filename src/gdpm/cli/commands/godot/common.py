@@ -376,7 +376,7 @@ def find_engine_binary(directory: Path) -> str | None:
     """
     在引擎目录中查找可启动的 Godot 二进制文件 (跨平台).
 
-    - macOS: .app 包 -> Contents/MacOS/Godot, 回退到无后缀二进制.
+    - macOS: .app 包 -> Contents/MacOS/Godot, 回退到名字含 godot 的无后缀二进制.
     - Windows: .exe (优先非 console 版), 兼容 mono 子目录布局.
     - Linux: Godot* 开头的可执行文件 (名字以 .x86_64/.arm64 结尾), 恢复执行位.
 
@@ -446,11 +446,12 @@ def find_engine_binary(directory: Path) -> str | None:
             continue
 
     if system == "Darwin":
-        # macOS 回退: 查找无后缀的二进制文件
+        # macOS 回退: 仅接受名字含 godot 的无后缀二进制 —— LICENSE/AUTHORS
+        # 等文档杂物字典序靠前, 无筛选会误选并加执行位
         for d in search_dirs:
             try:
                 for f in sorted(d.iterdir()):
-                    if f.is_file() and not f.suffix:
+                    if f.is_file() and not f.suffix and "godot" in f.name.lower():
                         ensure_executable(f)
                         return str(f)
             except OSError:

@@ -278,3 +278,41 @@ def test_resolve_engine_path_unknown_name_returns_empty(tmp_path, monkeypatch) -
     )
 
     assert resolve_engine_path("ghost", "") == ""
+
+
+def test_macos_fallback_prefers_godot_named_over_junk(tmp_path, monkeypatch) -> None:
+    """杂物 (LICENSE) 字典序在前时仍选中 godot 二进制 (回归: 曾误选杂物)."""
+    monkeypatch.setattr(platform, "system", lambda: "Darwin")
+    good = tmp_path / "release"
+    # LICENSE < godot (大写字典序靠前), 旧无筛选实现会先命中它
+    _touch(good / "LICENSE")
+    binary = _touch(good / "godot")
+    binary.chmod(0o644)
+    _stub_iterdir(
+        monkeypatch,
+        root=tmp_path,
+        unreadable=tmp_path / "never-exists",
+        root_listing=(good,),
+    )
+
+    result = find_engine_binary(tmp_path)
+
+    assert result == str(binary)
+    assert os.access(binary, os.X_OK)
+    assert not os.access(good / "LICENSE", os.X_OK)
+
+
+def test_macos_fallback_with_only_junk_returns_none(tmp_path, monkeypatch) -> None:
+    """目录只有无后缀文档杂物: 返回 None 而非把 LICENSE 当引擎."""
+    monkeypatch.setattr(platform, "system", lambda: "Darwin")
+    good = tmp_path / "release"
+    _touch(good / "LICENSE")
+    _touch(good / "AUTHORS")
+    _stub_iterdir(
+        monkeypatch,
+        root=tmp_path,
+        unreadable=tmp_path / "never-exists",
+        root_listing=(good,),
+    )
+
+    assert find_engine_binary(tmp_path) is None

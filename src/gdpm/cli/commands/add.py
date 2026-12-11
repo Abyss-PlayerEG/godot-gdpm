@@ -123,12 +123,10 @@ def add(plugins: tuple[str, ...], dev: bool, local: bool, yes: bool) -> None:
                         constraint = VersionConstraint(version_constraint)
                         for v in versions:
                             api_ver = v.get("version", "").lstrip("v")
-                            try:
-                                if constraint.matches(Version(api_ver)):
-                                    target_ver = v.get("version", "")
-                                    break
-                            except Exception:
-                                pass
+                            # matches 永不抛: version_matches 内部已回退
+                            if constraint.matches(Version(api_ver)):
+                                target_ver = v.get("version", "")
+                                break
 
                     if target_ver.startswith(("v", "V")):
                         ver_display = target_ver
@@ -323,11 +321,6 @@ def _add_local(plugins: tuple[str, ...], yes: bool = False) -> None:
                 console.print("[dim]No local plugins found in addons/[/dim]")
             return
         targets = [p.name for p in untagged]
-
-    if not targets:
-        if not zip_files:
-            console.print("[dim]No plugins to pack.[/dim]")
-        return
 
     hashes = load_hashes(ctx.root)
     console.print(f"Scanning {len(targets)} plugin(s)...")

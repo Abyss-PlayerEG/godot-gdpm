@@ -486,3 +486,16 @@ def test_short_body_reported_as_incomplete(tmp_path: Path) -> None:
     finally:
         server.shutdown()
     assert not (tmp_path / "short.bin").exists()
+
+
+def test_no_range_short_body_reported_as_incomplete(tmp_path: Path) -> None:
+    """无 Range 支持的回退腿: 短 body 仍按 HEAD 总量校验并清理 (240-241)."""
+    server, url = _serve(support_range=False, short_body=1000)
+    try:
+        with pytest.raises(OSError, match="incomplete download"):
+            download_file_chunked(
+                url, tmp_path, filename="short-norange.bin", workers=4
+            )
+    finally:
+        server.shutdown()
+    assert not (tmp_path / "short-norange.bin").exists()
