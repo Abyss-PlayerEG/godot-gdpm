@@ -62,9 +62,14 @@ class _RangeHandler(BaseHTTPRequestHandler):
 
 def _serve(support_range: bool) -> tuple[ThreadingHTTPServer, str]:
     handler = type("Handler", (_RangeHandler,), {"support_range": support_range})
-    # 8 片并发连接突发需要更大 backlog (默认 5 会偶发拒绝连接)
+    # 8 片并发连接突发需要更大 backlog (默认 5 会偶发拒绝连接);
+    # 仅在构造期间生效, 随即还原, 不污染整个测试会话 (维度6)
+    original_queue_size = ThreadingHTTPServer.request_queue_size
     ThreadingHTTPServer.request_queue_size = 32
-    server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    try:
+        server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    finally:
+        ThreadingHTTPServer.request_queue_size = original_queue_size
     threading.Thread(target=server.serve_forever, daemon=True).start()
     url = f"http://127.0.0.1:{server.server_address[1]}/file.bin"
     return server, url

@@ -327,12 +327,13 @@ def test_create_engine_binary_missing_skips(monkeypatch, tmp_path) -> None:
 
 
 def test_create_open_uses_pinned_engine(monkeypatch, tmp_path) -> None:
-    """--open 使用刚写入的项目钉子启动编辑器."""
+    """--open 使用刚写入的项目钉子启动编辑器 (不回落读真实全局配置)."""
     _engines(
         monkeypatch,
         tmp_path,
         local={"steam": {"path": "/opt/g", "version": "4.7-stable"}},
     )
+    monkeypatch.setattr("gdpm.cli.commands.create.get_default_engine", lambda: "")
     _patch_resolve(monkeypatch, binary="/opt/g/godot")
     calls = _patch_popen(monkeypatch, timeout=True)
     result = _run(monkeypatch, tmp_path, ("--yes", "--open"))

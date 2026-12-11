@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import zipfile
+from types import SimpleNamespace
 from typing import TYPE_CHECKING
 
 import httpx
@@ -45,6 +46,10 @@ def _patch_install(
     """隔离引擎目录, 打桩唯一下载通道与分片下载 (假 zip 让解压链走通)."""
     monkeypatch.setattr(
         "gdpm.cli.commands.godot.install.get_engines_dir", lambda: tmp_path
+    )
+    monkeypatch.setattr(
+        "gdpm.cli.commands.godot.install.read_global_config",
+        lambda: SimpleNamespace(parallel_downloads=2),
     )
     monkeypatch.setattr(
         "gdpm.cli.commands.godot.install.build_download_url",

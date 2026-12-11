@@ -34,7 +34,7 @@ SRC_DIR = PROJECT_DIR / "src"
 SCRIPTS_DIR = PROJECT_DIR / "scripts"
 TESTS_DIR = PROJECT_DIR / "tests"
 REPORT_DIR = PROJECT_DIR / "coverage-report"
-COVERAGE_MIN = 85  # floor = current actual; raise it as coverage grows
+COVERAGE_MIN = 90  # floor = current actual; raise it as coverage grows
 
 
 def run(cmd: list[str]) -> int:

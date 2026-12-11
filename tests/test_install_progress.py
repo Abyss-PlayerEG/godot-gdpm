@@ -20,6 +20,24 @@ from gdpm.cli.commands.godot.install import (
 from gdpm.utils.download import CHUNK_COUNT
 
 
+def _wait_for_frame(buf: io.IOBase, predicate, *, deadline: float = 3.0) -> None:
+    """轮询等待 Live 后台线程刷出满足条件的帧, 超时即失败.
+
+    替代固定 sleep —— 慢机器多等、命中即退, 消除真实时间竞态 (维度5).
+    Live 每帧追加到缓冲, 因此按目标状态而非内容稳定性判断.
+    超时必须响亮失败, 否则未来新增调用点会静默超时成假绿.
+    """
+    end = time.monotonic() + deadline
+    while time.monotonic() < end:
+        if predicate(buf.getvalue()):
+            return
+        time.sleep(0.05)
+    # 超时必须自带失败信号, 防止未来新增调用点静默假绿
+    raise AssertionError(
+        f"frame not reached within {deadline}s: {buf.getvalue()[-200:]!r}"
+    )
+
+
 def _render_with_slice_updates() -> str:
     """用 install 同款结构渲染进度, 返回输出文本 (终端模式触发 Live 刷新)."""
     buf = io.StringIO()
@@ -33,8 +51,11 @@ def _render_with_slice_updates() -> str:
         handler(1, 100_000, 1_000_000)
         progress.update(task_id, total=4_000_000, completed=350_000)
 
-        # 给 rich 的 Live 刷新线程渲染窗口 (用户崩溃发生在该线程)
-        time.sleep(0.3)
+        # 用户崩溃发生在 Live 刷新线程: 等目标帧真的出现再断言
+        _wait_for_frame(
+            buf,
+            lambda s: f"Slice 1/{CHUNK_COUNT}" in s and "Godot 4.7-stable" in s,
+        )
     return buf.getvalue()
 
 
@@ -81,7 +102,7 @@ def test_fallback_hides_slice_tasks() -> None:
         handler(0, 250_000, 1_000_000)  # 先显形
         handler(None, 0, 0)  # 回退信号收起
         progress.update(task_id, total=1_000_000, completed=250_000)
-        time.sleep(0.3)
+        _wait_for_frame(buf, lambda s: "Godot 4.7-stable" in s and "Slice" not in s)
 
     out = buf.getvalue()
     assert "Godot 4.7-stable" in out

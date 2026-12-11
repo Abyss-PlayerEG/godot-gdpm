@@ -25,9 +25,16 @@ def test_overwrite_prompt_renders_markup(tmp_path, monkeypatch) -> None:
         "gdpm.config.local_engines.load_local_engines",
         lambda: {"x": LocalEngine(path="/other", version="4.7-stable")},
     )
+    added: list[str] = []
+    monkeypatch.setattr(
+        "gdpm.config.local_engines.add_local_engine",
+        lambda *args, **kwargs: added.append(str(args)),
+    )
 
     result = CliRunner().invoke(godot_add, [str(target), "--name", "x"], input="n\n")
 
     assert result.exit_code == 0
     assert "'x' already exists" in result.output
     assert "[yellow]" not in result.output
+    # 拒绝覆盖: 绝不写注册表 (docstring 承诺的关键副作用)
+    assert added == []

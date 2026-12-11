@@ -107,7 +107,7 @@ def test_list_json(monkeypatch, tmp_path) -> None:
 
 
 def test_list_local_plugin_version(monkeypatch, tmp_path) -> None:
-    """本地插件版本显示 local 而非锁版本."""
+    """本地插件无锁条目时版本列显示 local 而非 ?."""
     _project(tmp_path, lock_entries=[])
     _addon(tmp_path, "gamma", "local+gamma")
 
@@ -116,3 +116,21 @@ def test_list_local_plugin_version(monkeypatch, tmp_path) -> None:
     assert "gamma" in result.output
     assert "local+gamma" in result.output
     assert "?" not in result.output
+
+
+def test_list_local_version_overrides_lock(monkeypatch, tmp_path) -> None:
+    """本地标记优先于冲突的锁版本 (JSON 精确钉版本字段)."""
+    _project(
+        tmp_path,
+        lock_entries=[
+            LockEntry(name="gamma", version="v9.9.9", source="store+pub/gamma")
+        ],
+    )
+    _addon(tmp_path, "gamma", "local+gamma")
+
+    result = _invoke(monkeypatch, tmp_path, ("--json",))
+
+    assert result.exit_code == 0, result.output
+    rows = json.loads(result.output)
+    assert rows[0]["version"] == "local"
+    assert "v9.9.9" not in result.output

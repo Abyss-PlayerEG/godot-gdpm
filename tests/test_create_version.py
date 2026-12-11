@@ -13,7 +13,7 @@ from gdpm.cli.commands.create import (
 )
 
 
-def test_tag_stable() -> None:
+def test_tag_stable_strips_channel() -> None:
     assert _get_godot_version_tag("4.7-stable") == "4.7"
 
 
@@ -27,7 +27,7 @@ def test_tag_beta_not_mangled() -> None:
     assert _get_godot_version_tag("4.7-beta2") == "4.7"
 
 
-def test_tag_patch_version() -> None:
+def test_tag_drops_patch_version() -> None:
     assert _get_godot_version_tag("3.6.2-stable") == "3.6"
 
 

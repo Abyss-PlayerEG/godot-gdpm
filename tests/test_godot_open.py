@@ -64,8 +64,11 @@ def test_open_by_id_launches_resolved_engine(tmp_path, monkeypatch) -> None:
     assert str(tmp_path) in launched["args"]
 
 
-def test_open_invalid_id_format_rejected(monkeypatch) -> None:
+def test_open_invalid_id_format_rejected(tmp_path, monkeypatch) -> None:
     """缺 @ 的输入按 Name@Version 格式拒绝, 不启动进程."""
+    monkeypatch.setattr(
+        "gdpm.cli.commands.godot.open.find_project_root", lambda: tmp_path
+    )
     monkeypatch.setattr("gdpm.cli.commands.godot.open.subprocess.Popen", _no_launch)
 
     result = CliRunner().invoke(godot_open, ["4.7-stable"])
@@ -77,8 +80,11 @@ def test_open_invalid_id_format_rejected(monkeypatch) -> None:
     assert "gdpm godot open gdpm-godot@4.7-stable" in result.output
 
 
-def test_open_unknown_engine_rejected(monkeypatch) -> None:
+def test_open_unknown_engine_rejected(tmp_path, monkeypatch) -> None:
     """find_engine 找不到的引擎拒绝启动, 并提示 list -id."""
+    monkeypatch.setattr(
+        "gdpm.cli.commands.godot.open.find_project_root", lambda: tmp_path
+    )
     monkeypatch.setattr(
         "gdpm.cli.commands.godot.common.find_engine", lambda name, version: None
     )

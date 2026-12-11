@@ -59,6 +59,8 @@ def test_main_help_english_categories_and_descriptions(monkeypatch) -> None:
     # 公共选项: -a/--about (原 --info 已改名, 与 info 子命令消歧)
     assert "-a, --about" in out
     assert "--info" not in out
+    # 回归 (2932b20): 主帮助公共选项框必须露出 --completion
+    assert "--completion" in out
 
 
 def test_group_help_english(monkeypatch) -> None:
