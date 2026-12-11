@@ -51,6 +51,13 @@ gdpm add phantom-camera
 gdpm sync
 ```
 
+## 覆盖率
+
+![覆盖率](https://raw.githubusercontent.com/Abyss-PlayerEG/godot-gdpm/output/coverage.svg)
+
+每次推送 `main` 后由 CI 自动刷新 —— 图存放在
+[`output`](https://github.com/Abyss-PlayerEG/godot-gdpm/tree/output) 分支。
+
 ## 文档
 
 - [文档站](https://abyss-playereg.github.io/godot-gdpm/) — 完整文档
