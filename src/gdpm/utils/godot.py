@@ -90,18 +90,14 @@ def parse_project_godot(path: Path) -> GodotProject:
     Returns
     ----
     GodotProject
-        解析出的项目信息; 文件不存在或格式过旧时返回空对象.
+        解析出的项目信息; 文件不存在时返回空对象. 过旧格式
+        (0 < config_version < 4) 同样返回解析结果, 由调用方拒绝.
     """
     if not path.exists():
         return GodotProject()
 
     content = path.read_text(encoding="utf-8")
-    project = _parse_content(content)
-
-    if project.config_version > 0 and project.config_version < 4:
-        return GodotProject()
-
-    return project
+    return _parse_content(content)
 
 
 def _parse_content(content: str) -> GodotProject:
@@ -219,7 +215,7 @@ def detect_version_constraint(project_dir: Path) -> str:
     Returns
     ----
     str
-        形如 ">=4.2.0" 的约束字符串, 未找到时返回 ">=4.0".
+        形如 ">=4.2.0" 的约束字符串, 未找到时返回 ">=3.0".
     """
     project_file = project_dir / "project.godot"
     project = parse_project_godot(project_file)
@@ -328,13 +324,14 @@ def _parse_version_string(version_str: str) -> str:
     major = parts[0]
     minor = parts[1]
 
-    # 查找稳定性标签 (stable, rc, beta, dev)
+    # 查找稳定性标签 (stable, rc1, beta2, dev3 等, 非 stable 带数字后缀)
     stability = ""
     for part in parts[2:]:
-        if part in ("stable", "rc", "beta", "dev"):
+        if part == "stable" or re.match(r"^(rc|beta|dev)\d*$", part):
             stability = part
             break
 
     if stability:
-        return f"{major}.{minor}-{stability}"
+        patch = "" if parts[2] == "0" else f".{parts[2]}"
+        return f"{major}.{minor}{patch}-{stability}"
     return f"{major}.{minor}"

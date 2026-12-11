@@ -285,56 +285,6 @@ class CacheIndex:
             return True
         return False
 
-    def find_by_slug(self, slug: str) -> list[tuple[str, CacheEntry]]:
-        """
-        按插件 slug 查找缓存记录.
-
-        匹配 "slug@version" 形式的键或完全相等的键.
-
-        ----
-
-        Parameters
-        ----
-        slug : str
-            插件 slug.
-
-        Returns
-        ----
-        list[tuple[str, CacheEntry]]
-            命中的 (键, 记录) 列表.
-        """
-        results = []
-        for letter_dir in self._downloads.iterdir():
-            if not letter_dir.is_dir():
-                continue
-            data = self._load_letter(letter_dir.name)
-            for key, entry in data.items():
-                # 同一 slug 可能对应多个版本.
-                if key.startswith(f"{slug}@") or key == slug:
-                    results.append((key, entry))
-        return results
-
-    def list_all(self) -> dict[str, CacheEntry]:
-        """
-        列出全部缓存记录.
-
-        合并所有分片的索引.
-
-        ----
-
-        Returns
-        ----
-        dict[str, CacheEntry]
-            合并所有分片后的键到记录映射.
-        """
-        result: dict[str, CacheEntry] = {}
-        for letter_dir in self._downloads.iterdir():
-            if not letter_dir.is_dir():
-                continue
-            data = self._load_letter(letter_dir.name)
-            result.update(data)
-        return result
-
 
 def make_cache_key(publisher: str, slug: str, version: str) -> str:
     """

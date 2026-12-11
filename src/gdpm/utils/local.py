@@ -30,37 +30,6 @@ LOCAL_TAG_PREFIX = "local+"
 HASHES_FILE = ".hashes"
 
 
-def scan_local_plugins(addons_dir: Path) -> list[Path]:
-    """
-    扫描 addons/ 下带 local+ 标记的本地插件.
-
-    ----
-
-    Parameters
-    ----
-    addons_dir : Path
-        addons 目录路径.
-
-    Returns
-    ----
-    list[pathlib.Path]
-        本地插件目录列表.
-    """
-    if not addons_dir.exists():
-        return []
-
-    local_plugins: list[Path] = []
-    for child in sorted(addons_dir.iterdir()):
-        if not child.is_dir():
-            continue
-        tag_path = child / TAG_FILENAME
-        if tag_path.exists():
-            tag = tag_path.read_text(encoding="utf-8").strip()
-            if tag.startswith(LOCAL_TAG_PREFIX):
-                local_plugins.append(child)
-    return local_plugins
-
-
 def scan_untagged_or_local_plugins(addons_dir: Path) -> list[Path]:
     """
     扫描 addons/ 下未打标记或本地插件的目录.
@@ -307,26 +276,3 @@ def sync_local_plugins(project_root: Path, addons_dir: Path) -> list[str]:
         synced.append(name)
 
     return synced
-
-
-def get_local_plugin_names(project_root: Path) -> list[str]:
-    """
-    获取 gdpm-local/ 下的本地插件名列表.
-
-    ----
-
-    Parameters
-    ----
-    project_root : Path
-        项目根目录.
-
-    Returns
-    ----
-    list[str]
-        本地插件名列表.
-    """
-    local_dir = project_root / LOCAL_DIR_NAME
-    if not local_dir.exists():
-        return []
-
-    return [f.stem for f in sorted(local_dir.glob("*.zip"))]

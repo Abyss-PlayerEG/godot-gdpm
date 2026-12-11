@@ -11,9 +11,13 @@ Usage:
     python scripts/coverage.py --from-json coverage-report/coverage.json \
         --markdown "$GITHUB_STEP_SUMMARY"      # render an existing report (no re-run)
 
-Tests run through pytest-cov (dev dependency); the same gate is enforced
-by scripts/check.py. All artifacts (data file, JSON, HTML, LCOV, XML) land
-in coverage-report/ (gitignored).
+Tests run through pytest-cov (dev dependency) in measure-only mode
+(--cov-report=) so pytest's output stays free of pytest-cov's hardcoded
+"==== tests coverage ====" heading; the reports are then written by the
+coverage CLI from the data file that pytest-cov still produces. Stale
+artifacts are removed first so a crashed run can't be mistaken for a
+fresh one. The same gate is enforced by scripts/check.py. All artifacts
+(data file, JSON, HTML, LCOV, XML) land in coverage-report/ (gitignored).
 """
 
 from __future__ import annotations
@@ -209,9 +213,13 @@ def main() -> int:
             return 1
         report = parse_report(json_path)
         rc = 0
+        report_rc = 0
     else:
+        data_path = REPORT_DIR / ".coverage"
         env = os.environ.copy()
-        env["COVERAGE_FILE"] = str(REPORT_DIR / ".coverage")
+        env["COVERAGE_FILE"] = str(data_path)
+        json_path.unlink(missing_ok=True)
+        data_path.unlink(missing_ok=True)
 
         cmd = [
             "uv",
@@ -220,21 +228,35 @@ def main() -> int:
             "tests/",
             "-q",
             f"--cov={COV_SOURCE}",
-            f"--cov-report=json:{json_path}",
+            "--cov-report=",
         ]
-        if args.html:
-            cmd.append(f"--cov-report=html:{REPORT_DIR / 'html'}")
-        if args.lcov:
-            cmd.append(f"--cov-report=lcov:{REPORT_DIR / 'lcov.info'}")
-        if args.xml:
-            cmd.append(f"--cov-report=xml:{REPORT_DIR / 'coverage.xml'}")
 
-        print("Running tests with coverage...")
+        print("Running tests with coverage...", flush=True)
         rc = run(cmd, env=env)
+
+        report_cmds = [["uv", "run", "coverage", "json", "-o", str(json_path)]]
+        if args.html:
+            report_cmds.append(
+                ["uv", "run", "coverage", "html", "-d", str(REPORT_DIR / "html")]
+            )
+        if args.lcov:
+            report_cmds.append(
+                ["uv", "run", "coverage", "lcov", "-o", str(REPORT_DIR / "lcov.info")]
+            )
+        if args.xml:
+            report_cmds.append(
+                ["uv", "run", "coverage", "xml", "-o", str(REPORT_DIR / "coverage.xml")]
+            )
+
+        report_rc = 0
+        for report_cmd in report_cmds:
+            cmd_rc = run(report_cmd, env=env)
+            if cmd_rc != 0 and report_rc == 0:
+                report_rc = cmd_rc
 
         if not json_path.exists():
             print("No coverage data produced (pytest failed before reporting?).")
-            return rc or 1
+            return rc or report_rc or 1
         report = parse_report(json_path)
 
     print_report(report, args.weak)
@@ -257,6 +279,9 @@ def main() -> int:
     if rc != 0:
         print("\nTests failed — see pytest output above.")
         return rc
+    if report_rc != 0:
+        print("\nCoverage report generation failed — see output above.")
+        return report_rc
     if args.fail_under is not None and report.total_pct < args.fail_under:
         print(f"\nCoverage {report.total_pct:.1f}% < threshold {args.fail_under}%")
         return 1

@@ -28,6 +28,7 @@ from __future__ import annotations
 import tomllib
 from typing import TYPE_CHECKING, Any
 
+from gdpm.constants import LOCK_FILENAME
 from gdpm.models.lock import LockEntry
 
 if TYPE_CHECKING:
@@ -118,4 +119,4 @@ def find_lockfile(project_root: Path) -> Path:
     Path
         项目根目录下的 gdpm.lock 路径.
     """
-    return project_root / "gdpm.lock"
+    return project_root / LOCK_FILENAME

@@ -1,15 +1,14 @@
 """
 下载工具模块
 
-- 提供带进度回调的流式文件下载与 Rich 进度条创建
+- 提供带进度回调的流式文件下载
 - 支持大文件分块下载与实时速度显示.
 
 ----
 
 Examples
 ----
-path = download_file("https://example.com/a.zip", Path("/tmp"))\n
-progress = create_progress()
+path = download_file("https://example.com/a.zip", Path("/tmp"))
 
 Notes
 ----
@@ -29,14 +28,6 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import TYPE_CHECKING
 
 import httpx
-from rich.progress import (
-    BarColumn,
-    DownloadColumn,
-    Progress,
-    TextColumn,
-    TimeRemainingColumn,
-    TransferSpeedColumn,
-)
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -325,26 +316,3 @@ def download_file_chunked(
         raise OSError(f"incomplete download: {actual}/{total} bytes")
 
     return file_path
-
-
-def create_progress() -> Progress:
-    """
-    创建下载用的 Rich 进度条.
-
-    预配置文件名, 已下载字节数, 传输速度与剩余时间四列,
-    适合与 download_file 的 on_progress 回调配合使用.
-
-    ----
-
-    Returns
-    ----
-    rich.progress.Progress
-        配置好下载列的进度条实例.
-    """
-    return Progress(
-        TextColumn("[bold blue]{task.fields[name]}"),
-        BarColumn(),
-        DownloadColumn(),
-        TransferSpeedColumn(),
-        TimeRemainingColumn(),
-    )

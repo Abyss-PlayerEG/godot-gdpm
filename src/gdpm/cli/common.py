@@ -8,7 +8,7 @@ CLI 共享工具
 Notes
 ----
 - GdpmConsole / console: 自动补空行的控制台及其实例.
-- CONFIG_FILENAME / LOCK_FILENAME / TEMPLATE_TAGS: 通用常量.
+- CONFIG_FILENAME / TEMPLATE_TAGS: 通用常量.
 - is_template / find_project_root / require_project: 标签与项目工具.
 """
 
@@ -84,8 +84,6 @@ console = GdpmConsole()
 
 # 项目配置文件名
 CONFIG_FILENAME = "gdproject.toml"
-# 锁文件名
-LOCK_FILENAME = "gdpm.lock"
 
 # 识别模板类插件的标签集合 (小写且去除空格)
 TEMPLATE_TAGS = {
