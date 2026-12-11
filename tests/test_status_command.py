@@ -178,8 +178,10 @@ def test_status_json_output(monkeypatch, tmp_path) -> None:
 def test_status_without_lock_entry(monkeypatch, tmp_path) -> None:
     """有标记但锁缺失时按 '?' 版本处理."""
     _addon(tmp_path, "alpha", "store+pub/alpha")
-    result, store = _invoke(monkeypatch, tmp_path)
+    result, store = _invoke(monkeypatch, tmp_path, args=("--json",))
 
     assert result.exit_code == 0, result.output
     assert store.calls == [("pub", "alpha")]
-    assert "Up to date" in result.output
+    rows = json.loads(result.output)
+    assert rows[0]["version"] == "?"
+    assert rows[0]["status"] == "✓ Up to date"

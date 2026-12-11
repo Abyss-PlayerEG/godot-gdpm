@@ -112,3 +112,72 @@ jobs:
             echo "No coverage data — pytest did not produce a report." \
               >> "$GITHUB_STEP_SUMMARY"
           fi
+
+      # main 推送时把覆盖率产物交给 coverage-svg job (JSON→SVG 在收件侧做,
+      # 不重复跑测试, 图与本页 Summary 同源)。仅 main: dev/PR 无发布场景。
+      - name: Upload coverage report
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-report
+          path: coverage-report/
+          retention-days: 1
+
+  # 覆盖率图表发布 —— main 的 test 绿后, 渲染 coverage.svg 并提交到 output
+  # 分支, README 通过 raw URL 引用该分支的图 (每次 main 推送自动刷新)。
+  # 只在图内容变化时才提交, 避免空提交刷历史。
+  coverage-svg:
+    needs: test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write # 唯一需要写权限的 job: 推 output 分支 (按 job 下沉)
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false # token 不落 .git/config, 推送时经 env 显式传入
+
+      # 复用 test job 的覆盖率产物
+      - name: Download coverage report
+        uses: actions/download-artifact@v4
+        with:
+          name: coverage-report
+          path: coverage-report
+
+      # --from-json 是纯标准库路径: 不需要 uv/依赖安装
+      - name: Render SVG chart
+        run: python3 scripts/coverage.py --from-json coverage-report/coverage.json --svg --weak 10
+
+      # 发布到 output 分支 (已有则更新, 首次则建孤儿分支; 图无变化则跳过推送)
+      - name: Publish SVG to output branch
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: |
+          set -e
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git remote set-url origin \
+            "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          if git ls-remote --exit-code --heads origin output >/dev/null 2>&1; then
+            git fetch --quiet origin output
+            git checkout --quiet -B output FETCH_HEAD
+          else
+            git checkout --quiet --orphan output
+            git rm -rf --quiet . 2>/dev/null || true
+          fi
+          cp coverage-report/coverage.svg coverage.svg
+          git add coverage.svg
+          if git diff --cached --quiet; then
+            echo "coverage.svg unchanged — nothing to push"
+            exit 0
+          fi
+          pct=$(python3 - <<'PYEOF'
+          import json
+          print(f"{json.load(open('coverage-report/coverage.json'))['totals']['percent_covered']:.0f}")
+          PYEOF
+          )
+          git commit --quiet -m "coverage: ${pct}% at ${GITHUB_SHA::7}"
+          git push --quiet origin HEAD:output
+          echo "Published coverage.svg (${pct}%) to output branch"

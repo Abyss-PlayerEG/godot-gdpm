@@ -261,8 +261,11 @@ def test_remove_only_matching_plugin(tmp_path) -> None:
 
 
 def test_remove_without_addons_dir_is_noop(tmp_path) -> None:
-    """addons 目录不存在时卸载直接返回."""
+    """addons 目录不存在时卸载直接返回, 且不产生任何副作用."""
+    addons = tmp_path / "project" / "addons"
     _manager(tmp_path).remove("slug")
+
+    assert not addons.exists()
 
 
 def test_find_addon_dirs_and_is_installed(tmp_path) -> None:

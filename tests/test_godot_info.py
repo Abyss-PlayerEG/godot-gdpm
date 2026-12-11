@@ -75,6 +75,8 @@ def test_godot_info_default_id_without_version(monkeypatch, tmp_path) -> None:
     assert result.exit_code == 0, result.output
     assert "solo" in result.output
     assert "(default)" in result.output
+    # 桩按 (name, version) 拼路径: version 为空才出现 "solo-"
+    assert "/engines/solo-/godot" in result.output
 
 
 def test_godot_info_no_engine_configured(monkeypatch, tmp_path) -> None:

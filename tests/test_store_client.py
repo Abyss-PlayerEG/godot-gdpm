@@ -128,6 +128,7 @@ def test_search_include_projects_drops_type_param() -> None:
         lambda c: c.search("x", include_projects=True),
     )
 
+    assert seen["query"] == "x"
     assert "type" not in seen
 
 

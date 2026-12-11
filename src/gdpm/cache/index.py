@@ -131,8 +131,8 @@ class CacheIndex:
                     # 兼容旧索引: 忽略已移除的 hash 字段
                     entry.pop("hash", None)
                     data[key] = CacheEntry(**entry)
-            except json.JSONDecodeError, TypeError:
-                # 索引损坏时按空索引处理.
+            except json.JSONDecodeError, TypeError, AttributeError:
+                # 索引损坏时按空索引处理 (含根/条目非 dict 的结构损坏).
                 data = {}
 
         self._cache[letter] = data

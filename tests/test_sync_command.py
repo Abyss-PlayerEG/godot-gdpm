@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING
 from click.testing import CliRunner, Result
 
 from gdpm.cli.commands.sync import sync
-from gdpm.lockfile.lock import read_lockfile
+from gdpm.lockfile.lock import read_lockfile, write_lockfile
 from gdpm.models.dependency import Dependency
 from gdpm.models.lock import LockEntry
 
@@ -23,7 +23,9 @@ if TYPE_CHECKING:
 
 
 class FakeSyncManager:
-    """Manager 桩: 记录下载/安装/移除调用, 可注入下载失败."""
+    """Manager 桩: 记录下载/安装/移除调用, 可注入下载/安装失败."""
+
+    install_error: Exception | None = None  # 类属性, monkeypatch 注入
 
     def __init__(self, tmp_path: Path, download_error: Exception | None = None) -> None:
         self.tmp_path = tmp_path
@@ -56,6 +58,8 @@ class FakeSyncManager:
     ) -> dict[str, object]:
         """记录安装调用."""
         del zip_path
+        if FakeSyncManager.install_error:
+            raise FakeSyncManager.install_error
         self.installed.append((name, publisher, dest_path))
         return {}
 
@@ -225,6 +229,8 @@ def test_releases_missing_local_plugin(monkeypatch, tmp_path) -> None:
     assert manager.downloaded == []
     tag_path = tmp_path / "addons" / "alpha" / "tag.gdpm"
     assert tag_path.read_text(encoding="utf-8") == "local+alpha"
+    # 核心副作用是"释放": 解压产物必须真实存在 (只 mkdir+写 tag 不算)
+    assert (tmp_path / "addons" / "alpha" / "alpha" / "plugin.cfg").exists()
     entries = read_lockfile(tmp_path / "gdpm.lock")
     assert [(e.name, e.version, e.source) for e in entries] == [
         ("alpha", "local", "local")
@@ -319,3 +325,40 @@ def test_store_not_found_reports_error(monkeypatch, tmp_path) -> None:
     assert "Plugin 'beta' not found in Store" in result.output
     assert "1 errors" in result.output
     assert manager.downloaded == []
+
+
+def test_frozen_skips_lock_rewrite(monkeypatch, tmp_path) -> None:
+    """--frozen 安装照常但锁文件字节零改动 (CI 场景锁必须不可变)."""
+    deps = {"alpha": _alpha_online()}
+    lock_entry = _alpha_lock()
+    write_lockfile([lock_entry], tmp_path / "gdpm.lock")
+    before = (tmp_path / "gdpm.lock").read_bytes()
+
+    result, manager, _ = _invoke(
+        monkeypatch,
+        tmp_path,
+        deps=deps,
+        lock_map={"alpha": lock_entry},
+        args=("--frozen",),
+    )
+
+    assert result.exit_code == 0, result.output
+    assert manager.downloaded == [("pub", "alpha")]
+    assert "Installed alpha 1.0.0" in result.output
+    assert (tmp_path / "gdpm.lock").read_bytes() == before
+
+
+def test_sync_install_failure_reports_error(monkeypatch, tmp_path) -> None:
+    """install_from_zip 失败: 计入 errors 且不写锁 (241-242 分支)."""
+    deps = {"alpha": _alpha_online()}
+    monkeypatch.setattr(FakeSyncManager, "install_error", RuntimeError("bad zip"))
+
+    result, manager, _ = _invoke(
+        monkeypatch, tmp_path, deps=deps, lock_map={"alpha": _alpha_lock()}
+    )
+
+    assert result.exit_code == 0, result.output
+    assert manager.downloaded == [("pub", "alpha")]
+    assert "Failed to install alpha: bad zip" in result.output
+    assert "1 errors" in result.output
+    assert not (tmp_path / "gdpm.lock").exists()

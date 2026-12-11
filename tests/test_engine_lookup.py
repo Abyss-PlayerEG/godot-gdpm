@@ -22,13 +22,13 @@ def _touch(path: Path) -> Path:
     return path
 
 
-def test_macos_app(tmp_path: Path) -> None:
+def test_macos_app_resolves_bundle_binary(tmp_path: Path) -> None:
     binary = _touch(tmp_path / "Godot.app" / "Contents" / "MacOS" / "Godot")
     with patch("platform.system", return_value="Darwin"):
         assert find_engine_binary(tmp_path) == str(binary)
 
 
-def test_macos_mono_app(tmp_path: Path) -> None:
+def test_macos_mono_app_resolves_stem_binary(tmp_path: Path) -> None:
     """mono 变体: Godot_mono.app 内部二进制名为 Godot_mono."""
     binary = _touch(tmp_path / "Godot_mono.app" / "Contents" / "MacOS" / "Godot_mono")
     with patch("platform.system", return_value="Darwin"):
@@ -51,7 +51,7 @@ def test_linux_binary_restores_exec_bit(tmp_path: Path) -> None:
     assert os.access(binary, os.X_OK)
 
 
-def test_linux_mono_subdir(tmp_path: Path) -> None:
+def test_linux_mono_subdir_resolves_binary(tmp_path: Path) -> None:
     subdir = tmp_path / "Godot_v4.7-stable_mono_linux_x86_64"
     binary = _touch(subdir / "Godot_v4.7-stable_mono_linux_x86_64")
     (subdir / "GodotSharp").mkdir()

@@ -51,6 +51,13 @@ gdpm add phantom-camera
 gdpm sync
 ```
 
+## Coverage
+
+![Coverage](https://raw.githubusercontent.com/Abyss-PlayerEG/godot-gdpm/output/coverage.svg)
+
+Refreshed by CI on every push to `main` — the chart lives on the
+[`output`](https://github.com/Abyss-PlayerEG/godot-gdpm/tree/output) branch.
+
 ## Documentation
 
 - [Godot Asset Store](https://store.godotengine.org/) — Official plugin store

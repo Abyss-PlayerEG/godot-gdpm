@@ -162,3 +162,126 @@ def test_remove_prefers_exact_tag_match(tmp_path: Path, monkeypatch) -> None:
     assert result.exit_code == 0, result.output
     assert not exact.exists()
     assert suffix.exists()
+
+
+def test_remove_unknown_plugin_exits(tmp_path: Path, monkeypatch) -> None:
+    """仅移除不存在的依赖时提示并以 1 退出."""
+    _make_project(tmp_path, monkeypatch)
+
+    result = CliRunner().invoke(remove, ["-y", "ghost-plugin"])
+
+    assert result.exit_code == 1
+    assert "Plugin ghost-plugin not found in dependencies" in result.output
+
+
+def test_remove_unknown_mixed_exits_zero(tmp_path: Path, monkeypatch) -> None:
+    """存在与不存在混合时照常移除存在的, 不触发失败退出."""
+    _make_project(tmp_path, monkeypatch)
+    addon = tmp_path / "addons" / "human-skeleton-2d"
+    addon.mkdir(parents=True)
+
+    result = CliRunner().invoke(remove, ["-y", "human-skeleton-2d", "ghost-plugin"])
+
+    assert result.exit_code == 0, result.output
+    assert "Plugin ghost-plugin not found in dependencies" in result.output
+    assert "Removed human-skeleton-2d" in result.output
+    assert not addon.exists()
+
+
+def test_remove_local_zip_confirm_deletes(tmp_path: Path, monkeypatch) -> None:
+    """本地插件的 zip 经确认后删除 (覆盖 click.confirm 分支)."""
+    _make_project(tmp_path, monkeypatch, local=True)
+    local_dir = tmp_path / "gdpm-local"
+    local_dir.mkdir()
+    zip_path = local_dir / "human-skeleton-2d.zip"
+    zip_path.write_bytes(b"zip")
+
+    result = CliRunner().invoke(remove, ["human-skeleton-2d"], input="y\n")
+
+    assert result.exit_code == 0, result.output
+    assert not zip_path.exists()
+    assert "Removed gdpm-local/human-skeleton-2d.zip" in result.output
+
+
+def test_remove_fuzzy_matches_plugin_cfg_name(tmp_path: Path, monkeypatch) -> None:
+    """无 tag 时按 plugin.cfg 名称模糊匹配 (slug 分词命中)."""
+    _make_project(tmp_path, monkeypatch)
+    addon = tmp_path / "addons" / "skin-pack"
+    addon.mkdir(parents=True)
+    (addon / "plugin.cfg").write_text(
+        '[plugin]\nname = "Human Skeleton 2D"\n', encoding="utf-8"
+    )
+
+    result = CliRunner().invoke(remove, ["-y", "human-skeleton-2d"])
+
+    assert result.exit_code == 0, result.output
+    assert not addon.exists()
+    assert "No addons/ directory matched" not in result.output
+
+
+def test_remove_fuzzy_matches_underscore_dir(tmp_path: Path, monkeypatch) -> None:
+    """下划线目录名与 slug 的下划线形式一致时命中."""
+    _make_project(tmp_path, monkeypatch)
+    addon = tmp_path / "addons" / "human_skeleton_2d"
+    addon.mkdir(parents=True)
+    (addon / "plugin.cfg").write_text(
+        '[plugin]\nname = "Unrelated"\n', encoding="utf-8"
+    )
+
+    result = CliRunner().invoke(remove, ["-y", "human-skeleton-2d"])
+
+    assert result.exit_code == 0, result.output
+    assert not addon.exists()
+
+
+def test_remove_fuzzy_skips_malformed_cfg(tmp_path: Path, monkeypatch) -> None:
+    """损坏的 plugin.cfg 被跳过而非崩溃, 目录保留并如实提示."""
+    _make_project(tmp_path, monkeypatch)
+    addon = tmp_path / "addons" / "broken-candidate"
+    addon.mkdir(parents=True)
+    (addon / "plugin.cfg").write_text("definitely not ini", encoding="utf-8")
+
+    result = CliRunner().invoke(remove, ["-y", "human-skeleton-2d"])
+
+    assert result.exit_code == 0, result.output
+    assert addon.exists()
+    assert "No addons/ directory matched" in result.output
+
+
+def test_remove_skips_undecodable_addon_entries(tmp_path: Path, monkeypatch) -> None:
+    """查找器跳过不可读 tag (读取抛 OSError), 精确命中仍被删除."""
+    _make_project(tmp_path, monkeypatch)
+    addons = tmp_path / "addons"
+    addons.mkdir()
+    (addons / "README.md").write_text("stray", encoding="utf-8")
+    decoy = addons / "decoy"
+    decoy.mkdir()
+    (decoy / "tag.gdpm").mkdir()
+    exact = addons / "exact-hit"
+    exact.mkdir()
+    (exact / "tag.gdpm").write_text(
+        "store+renevanderark/human-skeleton-2d", encoding="utf-8"
+    )
+
+    result = CliRunner().invoke(remove, ["-y", "renevanderark/human-skeleton-2d"])
+
+    assert result.exit_code == 0, result.output
+    assert not exact.exists()
+    assert decoy.exists()
+    assert (addons / "README.md").exists()
+    assert "No addons/ directory matched" not in result.output
+
+
+def test_remove_local_zip_confirm_declined(tmp_path: Path, monkeypatch) -> None:
+    """确认门拒绝时本地 zip 保留 (钉住 confirm 分支的否定侧)."""
+    _make_project(tmp_path, monkeypatch, local=True)
+    local_dir = tmp_path / "gdpm-local"
+    local_dir.mkdir()
+    zip_path = local_dir / "human-skeleton-2d.zip"
+    zip_path.write_bytes(b"zip")
+
+    result = CliRunner().invoke(remove, ["human-skeleton-2d"], input="n\n")
+
+    assert result.exit_code == 0, result.output
+    assert zip_path.exists()
+    assert "Removed gdpm-local/human-skeleton-2d.zip" not in result.output

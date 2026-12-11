@@ -78,3 +78,21 @@ def test_option_completion_descriptions_follow_language(monkeypatch) -> None:
     """选项补全描述跟随语言 (Option.help 走 _OPTION_HELP 词典)."""
     assert "Add as dev dependency" in _complete(monkeypatch, "gdpm add --", "en")
     assert "作为开发依赖添加" in _complete(monkeypatch, "gdpm add --", "zh")
+
+
+def test_completion_unsupported_shell_errors(capsys) -> None:
+    """注册表之外的 shell: 回调报错并以 1 退出 (87-88).
+
+    CLI 的 Choice 只放行 zsh/bash/fish (大小写不敏感), 只能直调回调
+    走 get_completion_class 返回 None 的分支.
+    """
+    from click import Context
+    from click.exceptions import Exit
+
+    from gdpm.cli.app import main, print_completion
+
+    with Context(main) as ctx, pytest.raises(Exit) as exc:
+        print_completion(ctx, None, "tcsh")
+
+    assert exc.value.exit_code == 1
+    assert "Unsupported shell: tcsh" in capsys.readouterr().out

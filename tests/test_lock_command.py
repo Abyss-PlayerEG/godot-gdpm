@@ -131,6 +131,7 @@ def test_lock_no_versions_reports_error(monkeypatch, tmp_path) -> None:
 
     assert "No versions found for 'alpha'" in result.output
     assert "Lock file updated" not in result.output
+    assert not (tmp_path / "gdpm.lock").exists()
 
 
 def test_lock_no_matching_version_reports_error(monkeypatch, tmp_path) -> None:
@@ -145,6 +146,7 @@ def test_lock_no_matching_version_reports_error(monkeypatch, tmp_path) -> None:
 
     assert "No version of 'alpha' satisfies" in result.output
     assert "Lock file updated" not in result.output
+    assert not (tmp_path / "gdpm.lock").exists()
 
 
 def test_lock_no_dependencies(monkeypatch, tmp_path) -> None:
@@ -214,7 +216,7 @@ def test_lock_check_missing_lock_file(monkeypatch, tmp_path) -> None:
     assert not (tmp_path / "gdpm.lock").exists()
 
 
-def test_lock_check_stale_entry_removed(monkeypatch, tmp_path) -> None:
+def test_lock_check_reports_stale_entry_not_in_deps(monkeypatch, tmp_path) -> None:
     """--check 时锁中多余条目 (依赖已删除) 报告过期."""
     deps: dict[str, Dependency] = {}
     write_lockfile(

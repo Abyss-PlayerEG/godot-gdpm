@@ -8,6 +8,7 @@ Usage:
     python scripts/coverage.py --html          # also write htmlcov/ (gitignored)
     python scripts/coverage.py --lcov          # also write lcov.info (editor gutters)
     python scripts/coverage.py --xml           # also write coverage.xml (CI/Cobertura)
+    python scripts/coverage.py --svg           # also write coverage.svg (Macchiato)
     python scripts/coverage.py --from-json coverage-report/coverage.json \
         --markdown "$GITHUB_STEP_SUMMARY"      # render an existing report (no re-run)
 
@@ -29,6 +30,8 @@ import subprocess
 import sys
 from dataclasses import dataclass
 from pathlib import Path
+
+from svg_font import FONT_B64, FONT_FORMAT
 
 PROJECT_DIR = Path(__file__).parent.parent
 COV_SOURCE = "src/gdpm"
@@ -141,6 +144,100 @@ def render_markdown(report: Report, weak_count: int) -> str:
     return "\n".join(lines) + "\n"
 
 
+def render_svg(report: Report, weak_count: int) -> str:
+    """Render a static SVG bar chart: layer coverage + weakest files.
+
+    Pure stdlib (no matplotlib): a Catppuccin Macchiato dark chart with
+    the JetBrainsMono subset embedded as a @font-face data URI, so it
+    renders identically in docs, previews, or CI artifacts.
+    """
+    label_w = 300
+    bar_w = 360
+    right_w = 100
+    width = label_w + bar_w + right_w + 32
+    row_h = 26
+    weak = sorted(report.files, key=lambda f: (f.pct, -f.miss))[:weak_count]
+
+    height = 56 + len(report.layers) * row_h
+    if weak:
+        height += 34 + len(weak) * row_h
+    height += 20
+
+    def bar_color(pct: float) -> str:
+        # Catppuccin Macchiato: green / yellow / red
+        if pct >= 90:
+            return "#a6da95"
+        if pct >= 70:
+            return "#eed49f"
+        return "#ed8796"
+
+    def esc(text: str) -> str:
+        return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+    def bar_row(y: int, label: str, pct: float, miss: int, font: int) -> list[str]:
+        filled = max(0.0, bar_w * pct / 100)
+        return [
+            f'<text x="16" y="{y + 14}" fill="#a5adcb" font-size="{font}">'
+            f"{esc(label)}</text>",
+            f'<rect x="{label_w}" y="{y + 4}" width="{bar_w}" height="14" '
+            f'fill="#363a4f" rx="3"/>',
+            f'<rect x="{label_w}" y="{y + 4}" width="{filled:.1f}" height="14" '
+            f'fill="{bar_color(pct)}" rx="3"/>',
+            f'<text x="{label_w + bar_w + 8}" y="{y + 14}" fill="#cad3f5" '
+            f'font-size="12">{pct:.0f}%</text>',
+            f'<text x="{label_w + bar_w + 56}" y="{y + 14}" fill="#6e738d" '
+            f'font-size="11">-{miss}</text>',
+        ]
+
+    # @font-face: JetBrainsMono 子集内嵌 —— 自包含, 不依赖查看者的机器字体
+    font_style = (
+        "@font-face{font-family:'JetBrainsMono';font-style:normal;"
+        f"font-weight:100 900;src:url(data:font/{FONT_FORMAT};"
+        f"base64,{''.join(FONT_B64)}) format('truetype');}}"
+    )
+    parts = [
+        f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" '
+        f'height="{height}" viewBox="0 0 {width} {height}" '
+        f'font-family="JetBrainsMono, ui-monospace, SFMono-Regular, '
+        f'Menlo, monospace">',
+        f"<defs><style>{font_style}</style></defs>",
+        f'<rect width="{width}" height="{height}" fill="#24273a" '
+        f'stroke="#363a4f" rx="6"/>',
+        f'<text x="16" y="32" fill="#cad3f5" font-size="16" '
+        f'font-weight="bold">GDPM coverage — {report.total_pct:.0f}% '
+        f"({report.covered}/{report.stmts} statements)</text>",
+    ]
+
+    y = 56
+    ordered = sorted(
+        report.layers.items(),
+        key=lambda item: (item[1][0] - item[1][1]) / item[1][0],
+    )
+    for key, (stmts, miss) in ordered:
+        pct = 100 * (stmts - miss) / stmts
+        parts.extend(bar_row(y, key, pct, miss, 12))
+        y += row_h
+
+    if weak:
+        y += 30
+        parts.append(
+            f'<line x1="16" y1="{y - 18}" x2="{width - 16}" y2="{y - 18}" '
+            f'stroke="#363a4f"/>'
+        )
+        parts.append(
+            f'<text x="16" y="{y}" fill="#cad3f5" font-size="13" '
+            f'font-weight="bold">Weakest {len(weak)} files</text>'
+        )
+        y += 10
+        for entry in weak:
+            short = entry.path.removeprefix("src/gdpm/")
+            parts.extend(bar_row(y, short, entry.pct, entry.miss, 11))
+            y += row_h
+
+    parts.append("</svg>")
+    return "\n".join(parts)
+
+
 def print_report(report: Report, weak_count: int) -> None:
     print(
         f"\nCoverage: {report.total_pct:.0f}%  "
@@ -189,6 +286,11 @@ def main() -> int:
         "--xml",
         action="store_true",
         help="also write coverage.xml (Cobertura, CI dashboards)",
+    )
+    parser.add_argument(
+        "--svg",
+        action="store_true",
+        help="also write coverage.svg (layer + weakest-files bar chart)",
     )
     parser.add_argument(
         "--from-json",
@@ -261,6 +363,11 @@ def main() -> int:
 
     print_report(report, args.weak)
 
+    if args.svg:
+        svg_path = REPORT_DIR / "coverage.svg"
+        svg_path.write_text(render_svg(report, args.weak), encoding="utf-8")
+        print(f"SVG chart written to {svg_path}")
+
     if args.markdown:
         with open(args.markdown, "a", encoding="utf-8") as handle:
             handle.write(render_markdown(report, args.weak))
@@ -275,6 +382,8 @@ def main() -> int:
             print("  lcov.info      coverage-report/lcov.info")
         if args.xml:
             print("  coverage.xml   coverage-report/coverage.xml")
+        if args.svg:
+            print("  coverage.svg   coverage-report/coverage.svg")
 
     if rc != 0:
         print("\nTests failed — see pytest output above.")

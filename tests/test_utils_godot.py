@@ -156,7 +156,7 @@ def test_version_constraint(godot_version: str, expected: str) -> None:
 
 
 def test_detect_version_wrappers(tmp_path: Path) -> None:
-    """detect_* 包装函数: 有项目取值, 无项目取回退值."""
+    """detect_* 包装: 有项目时返回检出的版本与约束 (无项目见下一用例)."""
     _write_project(tmp_path, GODOT4_CONTENT)
 
     assert detect_godot_version(tmp_path) == "4.7"
@@ -232,14 +232,17 @@ def test_get_godot_version_success(monkeypatch, tmp_path: Path) -> None:
 
 
 def test_get_godot_version_nonzero_exit(monkeypatch, tmp_path: Path) -> None:
-    """返回码非 0 时返回空串."""
+    """返回码非 0 时丢弃输出返回空串 (桩带真实输出使守卫可判别)."""
     binary = tmp_path / "godot"
     binary.write_bytes(b"")
 
     def _run(*args: object, **kwargs: object) -> subprocess.CompletedProcess[str]:
         del args, kwargs
         return subprocess.CompletedProcess(
-            args=["godot"], returncode=1, stdout="", stderr="boom"
+            args=["godot"],
+            returncode=1,
+            stdout="4.7.0.stable.official.h\n",
+            stderr="boom",
         )
 
     monkeypatch.setattr("gdpm.utils.godot.subprocess.run", _run)

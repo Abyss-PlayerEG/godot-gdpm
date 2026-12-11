@@ -8,6 +8,7 @@ Ctrl+C 下载阶段清理半成品并以 130 干净退出;
 
 from __future__ import annotations
 
+from types import SimpleNamespace
 from typing import TYPE_CHECKING
 
 import pytest
@@ -42,19 +43,42 @@ def test_stable_tag_predicate() -> None:
     assert not _is_stable_tag(normalize_version("4.9-dev"))
 
 
-def test_install_rejects_non_stable_before_network() -> None:
-    """非 stable 版本直接报错, 不进入下载流程."""
+def test_install_rejects_non_stable_before_network(monkeypatch, tmp_path) -> None:
+    """非 stable 版本在触网前被拒绝 (下载零调用, 记录桩不依赖异常传播)."""
+    monkeypatch.setattr(
+        "gdpm.cli.commands.godot.install.get_engines_dir", lambda: tmp_path
+    )
+    monkeypatch.setattr(
+        "gdpm.cli.commands.godot.install.read_global_config",
+        lambda: SimpleNamespace(parallel_downloads=2),
+    )
+    # 记录型桩: AssertionError 会被 install 的 except Exception 吞掉,
+    # 只有"零调用"断言能证明守卫先于任何下载
+    download_calls: list[tuple[object, ...]] = []
+
+    def _record_download(*args: object, **kwargs: object) -> None:
+        download_calls.append(args)
+
+    monkeypatch.setattr(
+        "gdpm.cli.commands.godot.install.download_file_chunked", _record_download
+    )
+
     for version in ("4.8-beta2", "4.7-rc1", "4.9-dev"):
         result = CliRunner().invoke(godot_install, [version])
         assert result.exit_code == 0, version
         assert "not supported" in result.output, version
         assert "stable releases only" in result.output, version
+    assert download_calls == [], "守卫必须先于任何下载调用拒绝"
 
 
 def test_install_cancel_cleans_partial(tmp_path, monkeypatch) -> None:
     """Ctrl+C 下载阶段: 半成品压缩包被清理, 以 130 干净退出."""
     monkeypatch.setattr(
         "gdpm.cli.commands.godot.install.get_engines_dir", lambda: tmp_path
+    )
+    monkeypatch.setattr(
+        "gdpm.cli.commands.godot.install.read_global_config",
+        lambda: SimpleNamespace(parallel_downloads=2),
     )
 
     def _interrupt(*args: object, **kwargs: object) -> None:

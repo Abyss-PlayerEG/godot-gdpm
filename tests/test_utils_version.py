@@ -59,11 +59,6 @@ def test_normalize_constraint(raw: str, expected: str) -> None:
     assert normalize_constraint(raw) == expected
 
 
-def test_parse_version_normalizes() -> None:
-    """解析前先规范化, v 前缀被剥离."""
-    assert parse_version("v1.2.3") == Version("1.2.3")
-
-
 def test_parse_version_invalid_raises() -> None:
     """规范化后仍非法时抛 InvalidVersion."""
     with pytest.raises(InvalidVersion):

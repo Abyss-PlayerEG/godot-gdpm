@@ -226,7 +226,7 @@ def download_file_chunked(
         # 回退信号: 不分片, UI 据此隐藏分片进度
         if on_slice:
             on_slice(None, 0, 0)
-        return download_file(
+        single = download_file(
             url,
             dest,
             filename=filename,
@@ -234,6 +234,12 @@ def download_file_chunked(
             timeout=timeout,
             verify=verify,
         )
+        # 回退后仍按 HEAD 探测总量校验 (total 为 0 时无预期可校验)
+        single_size = single.stat().st_size
+        if total and single_size != total:
+            single.unlink(missing_ok=True)
+            raise OSError(f"incomplete download: {single_size}/{total} bytes")
+        return single
 
     # 均分为 n 段闭区间 [start, end]
     bounds = [(i * total // n, ((i + 1) * total // n) - 1) for i in range(n)]
@@ -279,6 +285,9 @@ def download_file_chunked(
                             on_progress(downloaded, total, speed)
                         if on_slice:
                             on_slice(index, slice_done, slice_total)
+            # 切片必须收满: truncate 预分配会把短收伪装成完整文件
+            if slice_done < slice_total:
+                raise OSError(f"slice incomplete: {slice_done}/{slice_total} bytes")
 
     try:
         with ThreadPoolExecutor(max_workers=n) as pool:
@@ -296,12 +305,12 @@ def download_file_chunked(
         # 优雅取消: 半成品即删, KI 原样上抛给调用方清理
         file_path.unlink(missing_ok=True)
         raise
-    except Exception:
+    except Exception as exc:
         # 任一切片失败: 清理半成品, 回退单流下载 (先发回退信号收起分片进度)
         file_path.unlink(missing_ok=True)
         if on_slice:
             on_slice(None, 0, 0)
-        return download_file(
+        single = download_file(
             url,
             dest,
             filename=filename,
@@ -309,6 +318,12 @@ def download_file_chunked(
             timeout=timeout,
             verify=verify,
         )
+        # 回退后仍按 HEAD 探测总量校验: 单流也可能收到自洽的短 body
+        single_size = single.stat().st_size
+        if total and single_size != total:
+            single.unlink(missing_ok=True)
+            raise OSError(f"incomplete download: {single_size}/{total} bytes") from exc
+        return single
 
     actual = file_path.stat().st_size
     if actual != total:

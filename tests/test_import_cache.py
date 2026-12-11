@@ -13,18 +13,19 @@ from gdpm.cli.commands.import_cmd import _store_import_cache
 from gdpm.config.global_config import GlobalConfig
 
 
-def test_store_import_cache_follows_config(monkeypatch) -> None:
+def test_store_import_cache_follows_config(monkeypatch, tmp_path) -> None:
     monkeypatch.setattr(
         "gdpm.cli.commands.import_cmd.read_global_config",
-        lambda: GlobalConfig(cache_dir="/tmp/probe-cache"),
+        lambda: GlobalConfig(cache_dir=str(tmp_path / "probe-cache")),
     )
-    assert _store_import_cache().path == Path("/tmp/probe-cache") / "downloads"
+    assert _store_import_cache().path == tmp_path / "probe-cache" / "downloads"
 
 
-def test_store_import_cache_default(monkeypatch) -> None:
-    """未配置时回退默认目录 (不依赖真实用户配置)."""
+def test_store_import_cache_default(monkeypatch, tmp_path) -> None:
+    """未配置时回退默认目录 (家目录打桩到 tmp, 不碰真实 $HOME)."""
     monkeypatch.setattr(
         "gdpm.cli.commands.import_cmd.read_global_config",
         GlobalConfig,
     )
-    assert _store_import_cache().path == Path.home() / ".gdpm" / "cache" / "downloads"
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    assert _store_import_cache().path == tmp_path / ".gdpm" / "cache" / "downloads"

@@ -7,7 +7,9 @@ scripts/version.py 发版脚本测试.
 
 from __future__ import annotations
 
+import contextlib
 import importlib.util
+import sys
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -23,7 +25,14 @@ def _load_script() -> ModuleType:
     spec = importlib.util.spec_from_file_location("gdpm_version_script", path)
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    # 脚本 import 时会 reconfigure 全局 stdout 编码, 加载完立即还原
+    saved_encoding = sys.stdout.encoding or "utf-8"
+    saved_errors = getattr(sys.stdout, "errors", "strict")
+    try:
+        spec.loader.exec_module(module)
+    finally:
+        with contextlib.suppress(AttributeError, ValueError, TypeError):
+            sys.stdout.reconfigure(encoding=saved_encoding, errors=saved_errors)
     return module
 
 
@@ -161,9 +170,14 @@ def test_cli_explicit_empty_tag_clears(script: ModuleType) -> None:
 def test_cli_rejects_invalid_inputs(script: ModuleType, capsys) -> None:
     """CLI 模式: 非法版本/非法 tag 返回 1 且不落盘."""
     assert script.main(["not-a-version"]) == 1
+    out = capsys.readouterr().out
+    assert "Invalid version format" in out
+
     assert script.main(["1.0.0", "gamma"]) == 1
+    out = capsys.readouterr().out
+    assert "Invalid tag" in out
+
     assert 'version = "0.1.0"' in script.PYPROJECT_FILE.read_text()
-    capsys.readouterr()  # 输出非空即可, 语义由上面的退出码锁定
 
 
 def test_cli_rejects_extra_args(script: ModuleType) -> None:

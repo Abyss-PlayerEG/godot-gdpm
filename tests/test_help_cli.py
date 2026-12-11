@@ -59,6 +59,8 @@ def test_main_help_english_categories_and_descriptions(monkeypatch) -> None:
     # 公共选项: -a/--about (原 --info 已改名, 与 info 子命令消歧)
     assert "-a, --about" in out
     assert "--info" not in out
+    # 回归 (2932b20): 主帮助公共选项框必须露出 --completion
+    assert "--completion" in out
 
 
 def test_group_help_english(monkeypatch) -> None:
@@ -202,3 +204,36 @@ def test_about_screen_chinese(monkeypatch) -> None:
     assert OFFICIAL_SITE_URL in out
     # 布局: 官网在开发者之上
     assert out.index("官网:") < out.index("开发者:")
+
+
+def test_about_lists_multiple_contributors(monkeypatch) -> None:
+    """多个贡献者: 逐个列出 (含 i>0 的分隔分支)."""
+    monkeypatch.setattr(
+        "httpx.get",
+        lambda *args, **kwargs: SimpleNamespace(
+            status_code=200,
+            json=lambda: [{"login": "zeta"}, {"login": "alpha"}],
+        ),
+    )
+
+    result = CliRunner().invoke(main, ["-a"], prog_name="gdpm")
+
+    assert result.exit_code == 0
+    assert "@zeta" in result.output
+    assert "@alpha" in result.output
+
+
+def test_about_contributor_fetch_failure_is_silent(monkeypatch) -> None:
+    """贡献者请求抛异常: 静默跳过, 面板照常显示 (163-164)."""
+
+    def _boom(*args, **kwargs):
+        del args, kwargs
+        raise RuntimeError("network down")
+
+    monkeypatch.setattr("httpx.get", _boom)
+
+    result = CliRunner().invoke(main, ["-a"], prog_name="gdpm")
+
+    assert result.exit_code == 0
+    assert "GDPM-About" in result.output
+    assert "network down" not in result.output

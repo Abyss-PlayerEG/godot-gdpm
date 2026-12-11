@@ -6,6 +6,8 @@ gdpm models.version 测试.
 
 from __future__ import annotations
 
+import operator
+
 import pytest
 
 from gdpm.models.version import Version, VersionConstraint
@@ -70,3 +72,10 @@ def test_constraint_matches() -> None:
     exact = VersionConstraint("==1.2.3")
     assert exact.matches(Version("1.2.3")) is True
     assert exact.matches(Version("1.2.4")) is False
+
+
+@pytest.mark.parametrize("op", [operator.le, operator.gt, operator.ge])
+def test_ordering_dunder_with_other_type_raises(op) -> None:
+    """<=/>/>= 与非 Version 比较: dunder 回 NotImplemented → TypeError."""
+    with pytest.raises(TypeError):
+        op(Version("1.0.0"), "1.0.0")

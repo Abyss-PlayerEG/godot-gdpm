@@ -304,3 +304,145 @@ def test_add_local_without_plugins(tmp_path, monkeypatch) -> None:
 
     assert result.exit_code == 0
     assert "No local plugins" in result.output
+
+
+def test_add_constraint_invalid_falls_back_to_latest(tmp_path, monkeypatch) -> None:
+    """非法版本约束在选版匹配处被吞, 回退到首个版本照常安装 (130-131)."""
+    ctx = _ctx(tmp_path)
+    _patch_services(
+        monkeypatch,
+        ctx,
+        FakeStore(),
+        FakeManager(),
+        resolved=ResolvedPlugin(publisher="pub", slug="beta", found=True),
+    )
+
+    result = CliRunner().invoke(add, ["beta@not-a-constraint"])
+
+    assert result.exit_code == 0, result.output
+    assert "beta" in ctx.config.dependencies
+    assert "✗" not in result.output
+
+
+def test_add_displays_version_without_v_prefix(tmp_path, monkeypatch) -> None:
+    """API 版本无 v 前缀时展示层补 v (136 分支)."""
+    ctx = _ctx(tmp_path)
+    store = FakeStore(versions=[{"version": "1.0.0"}])
+    _patch_services(monkeypatch, ctx, store, FakeManager())
+
+    result = CliRunner().invoke(add, ["beta"])
+
+    assert result.exit_code == 0, result.output
+    assert "v1.0.0" in result.output
+
+
+def test_add_404_without_match_reports_generic(tmp_path, monkeypatch) -> None:
+    """404 且搜索无同名结果: 走内层通用失败文案 (198/200 分支)."""
+    ctx = _ctx(tmp_path)
+    manager = FakeManager(error=RuntimeError("404 Not Found"))
+    store = FakeStore(search_results=[])
+    _patch_services(
+        monkeypatch,
+        ctx,
+        store,
+        manager,
+        resolved=ResolvedPlugin(publisher="pub", slug="beta", found=True),
+    )
+
+    result = CliRunner().invoke(add, ["beta"])
+
+    assert "Failed to install beta" in result.output
+    assert "Did you mean" not in result.output
+
+
+def test_add_local_packs_new_plugin(tmp_path, monkeypatch) -> None:
+    """裸 add --local 打包未标记插件: zip/标记/依赖/锁/stats 全落盘."""
+    ctx = _ctx(tmp_path)
+    monkeypatch.setattr("gdpm.cli.commands.add.get_project_context", lambda: ctx)
+    addon = tmp_path / "addons" / "myplug"
+    addon.mkdir(parents=True)
+    (addon / "plugin.cfg").write_text('[plugin]\nname = "x"\n', encoding="utf-8")
+
+    result = CliRunner().invoke(add, ["--local"])
+
+    assert result.exit_code == 0, result.output
+    assert "Packed myplug" in result.output
+    assert "Packed: 1" in result.output
+    assert (tmp_path / "gdpm-local" / "myplug.zip").exists()
+    assert (addon / "tag.gdpm").read_text(encoding="utf-8") == "local+myplug"
+    assert "myplug" in ctx.config.dependencies
+    lock_text = (tmp_path / "gdpm.lock").read_text(encoding="utf-8")
+    assert "myplug" in lock_text
+
+
+def test_add_local_renames_when_dir_renamed(tmp_path, monkeypatch) -> None:
+    """目录改名后重打包: zip/哈希/依赖/标记整体迁移 (rename 分支)."""
+    ctx = _ctx(tmp_path)
+    monkeypatch.setattr("gdpm.cli.commands.add.get_project_context", lambda: ctx)
+    addon = tmp_path / "addons" / "oldplug"
+    addon.mkdir(parents=True)
+    (addon / "plugin.cfg").write_text('[plugin]\nname = "x"\n', encoding="utf-8")
+
+    first = CliRunner().invoke(add, ["--local"])
+    assert first.exit_code == 0, first.output
+    assert (tmp_path / "gdpm-local" / "oldplug.zip").exists()
+
+    addon.rename(tmp_path / "addons" / "newplug")
+
+    second = CliRunner().invoke(add, ["--local"])
+
+    assert second.exit_code == 0, second.output
+    assert "Renamed oldplug → newplug" in second.output
+    assert "Renamed: 1" in second.output
+    # zip 与依赖键整体迁移
+    assert (tmp_path / "gdpm-local" / "newplug.zip").exists()
+    assert not (tmp_path / "gdpm-local" / "oldplug.zip").exists()
+    assert "newplug" in ctx.config.dependencies
+    assert "oldplug" not in ctx.config.dependencies
+    assert (tmp_path / "addons" / "newplug" / "tag.gdpm").read_text(
+        encoding="utf-8"
+    ) == "local+newplug"
+    from gdpm.utils.local import load_hashes
+
+    hashes = load_hashes(tmp_path)
+    assert "newplug" in hashes
+    assert "oldplug" not in hashes
+    # 锁条目同步迁移: 不得残留旧键孤儿 (回归: rename 后 lock 留 oldplug)
+    lock_text = (tmp_path / "gdpm.lock").read_text(encoding="utf-8")
+    assert "newplug" in lock_text
+    assert "oldplug" not in lock_text
+
+
+def test_add_local_skips_unchanged_and_reports_stats(tmp_path, monkeypatch) -> None:
+    """已打包且内容未变 → 跳过; 同轮有新插件时 stats 同时报 Skipped."""
+    ctx = _ctx(tmp_path)
+    monkeypatch.setattr("gdpm.cli.commands.add.get_project_context", lambda: ctx)
+    first_dir = tmp_path / "addons" / "myplug"
+    first_dir.mkdir(parents=True)
+    (first_dir / "plugin.cfg").write_text('[plugin]\nname = "x"\n', encoding="utf-8")
+
+    first = CliRunner().invoke(add, ["--local"])
+    assert first.exit_code == 0, first.output
+
+    second_dir = tmp_path / "addons" / "fresh"
+    second_dir.mkdir()
+    (second_dir / "plugin.cfg").write_text('[plugin]\nname = "y"\n', encoding="utf-8")
+
+    second = CliRunner().invoke(add, ["--local"])
+
+    assert second.exit_code == 0, second.output
+    assert "myplug: unchanged → skipped" in second.output
+    assert "Skipped: 1" in second.output
+    assert "Packed: 1" in second.output
+    assert (tmp_path / "gdpm-local" / "fresh.zip").exists()
+
+
+def test_add_local_missing_target_dir_reports(tmp_path, monkeypatch) -> None:
+    """指定的插件目录不存在: 逐项报错不崩溃 (342-343)."""
+    ctx = _ctx(tmp_path)
+    monkeypatch.setattr("gdpm.cli.commands.add.get_project_context", lambda: ctx)
+
+    result = CliRunner().invoke(add, ["--local", "vanished"])
+
+    assert result.exit_code == 0, result.output
+    assert "Plugin directory not found: vanished" in result.output

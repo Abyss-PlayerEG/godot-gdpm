@@ -92,24 +92,32 @@ def test_add_registers_engine(monkeypatch, tmp_path) -> None:
 
 
 def test_add_path_not_exists(monkeypatch, tmp_path) -> None:
-    """路径不存在时提示错误."""
-    _patch_engines_config(monkeypatch, tmp_path)
+    """路径不存在时提示错误且不注册引擎."""
+    config_path = _patch_engines_config(monkeypatch, tmp_path)
     result = CliRunner().invoke(godot_add, [str(tmp_path / "missing"), "--name", "x"])
 
     assert result.exit_code == 0, result.output
     assert "does not exist" in result.output
+    # 未注册: 失败路径不创建引擎配置文件
+    assert not config_path.exists()
 
 
 def test_add_invalid_binary(monkeypatch, tmp_path) -> None:
-    """检测不到二进制时提示错误."""
-    _patch_engines_config(monkeypatch, tmp_path)
+    """检测不到二进制时给出完整三平台提示且不注册引擎."""
+    config_path = _patch_engines_config(monkeypatch, tmp_path)
     target = tmp_path / "Godot.app"
     target.mkdir()
     monkeypatch.setattr("gdpm.utils.godot.detect_godot_binary", lambda p: None)
 
     result = CliRunner().invoke(godot_add, [str(target), "--name", "x"])
 
+    assert result.exit_code == 0, result.output
     assert "Not a valid Godot application" in result.output
+    assert "macOS: provide path to .app bundle" in result.output
+    assert "Windows: provide path to .exe" in result.output
+    assert "Linux: provide path to executable" in result.output
+    # 未注册: 失败路径不创建引擎配置文件
+    assert not config_path.exists()
 
 
 def test_add_duplicate_path(monkeypatch, tmp_path) -> None:

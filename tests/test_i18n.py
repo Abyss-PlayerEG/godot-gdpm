@@ -99,7 +99,8 @@ def test_t_falls_back_to_english_for_untranslated() -> None:
 
 def test_t_falls_back_to_key_for_missing_entry() -> None:
     """键整体缺失: 返回键名本身 (响亮暴露, 不静默)."""
-    assert i18n.t("no.such.key") == "no.such.key"
+    # 显式传 lang, 避免 get_language 读真实用户配置 (隔离)
+    assert i18n.t("no.such.key", "en") == "no.such.key"
     assert i18n.t("no.such.key", "zh") == "no.such.key"
 
 
@@ -153,33 +154,57 @@ def test_empty_env_treated_as_unset(monkeypatch) -> None:
 
 
 def test_all_command_keys_have_translations() -> None:
-    """帮助面出现的每个命令键都必须有 en+zh 词条 (含新写英文的子命令)."""
+    """帮助面出现的每个命令键都必须有 en+zh 非空词条 (含新写英文的子命令)."""
     missing = [
         key
         for key in ALL_COMMAND_KEYS
         if not {"en", "zh"} <= set(i18n._COMMANDS.get(key, {}))
     ]
     assert not missing, f"命令词条缺失: {missing}"
+    empty = [
+        f"{key}.{lang}"
+        for key in ALL_COMMAND_KEYS
+        for lang in ("en", "zh")
+        if not i18n._COMMANDS.get(key, {}).get(lang)
+    ]
+    assert not empty, f"空词条: {empty}"
 
 
 def test_all_example_labels_have_zh() -> None:
-    """全部 examples= 标签 (扫描源码) 都有 zh 译文, 防止新增示例漏翻."""
+    """全部 examples= 标签 (扫描源码) 都有 zh 译文且非英文占位."""
     labels = _example_labels()
     missing = {
         label for label in labels if "zh" not in i18n._EXAMPLE_LABELS.get(label, {})
     }
     assert not missing, f"示例标签缺 zh 词条: {missing}"
+    untranslated = [
+        label
+        for label in labels
+        if not i18n._EXAMPLE_LABELS[label].get("zh")
+        or i18n._EXAMPLE_LABELS[label]["zh"] == label
+    ]
+    assert not untranslated, f"zh 为空或仍是英文原文: {untranslated}"
 
 
 def test_all_categories_have_translations() -> None:
-    """分类词典 en+zh 齐全且顺序 other 最后 (兜底组)."""
+    """分类词典 en+zh 齐全非空且 zh 不是英文占位, 顺序 other 最后 (兜底组)."""
     for key in i18n.category_keys():
         assert {"en", "zh"} <= set(i18n._CATEGORIES[key])
+        assert i18n._CATEGORIES[key]["zh"]
+        assert i18n._CATEGORIES[key]["zh"] != i18n._CATEGORIES[key]["en"]
     assert i18n.category_keys()[-1] == "other"
 
 
 def test_render_entries_have_explicit_english() -> None:
-    """回退链 en 环节真实存在: 命令/分类/ui 词条必须显式带 en."""
+    """回退链 en 环节真实存在: 命令/分类/ui 词条必须显式带非空 en."""
     for table in (i18n._COMMANDS, i18n._CATEGORIES, i18n._UI):
-        missing = [key for key, entry in table.items() if "en" not in entry]
+        missing = [key for key, entry in table.items() if not entry.get("en")]
         assert not missing, f"缺 en 词条: {missing}"
+
+
+def test_unknown_keys_fall_back_gracefully() -> None:
+    """未知键回退: command_help→None, option_help→原文, category_name→键名."""
+    assert i18n.command_help("no.such.command") is None
+    assert i18n.option_help("No Such Option") == "No Such Option"
+    # category_name 先解析语言再查表, 显式传 lang 避免读真实配置
+    assert i18n.category_name("no-such-category", "en") == "no-such-category"
