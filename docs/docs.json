@@ -1,9 +1,7 @@
 {
-  "name": "GDPM",
-  "description": "A dependency package manager for Godot plugins",
   "repo": "Abyss-PlayerEG/godot-gdpm",
   "source": {
-    "ref": "dev",
+    "ref": "main",
     "templates": {
       "cdn": "https://cdn.jsdelivr.net/gh/{repo}@{ref}/docs/{version}/{lang}/{file}",
       "raw": "https://raw.githubusercontent.com/{repo}/{ref}/docs/{version}/{lang}/{file}"
@@ -46,13 +44,5 @@
     "tables",
     "attr_list",
     "md_in_html"
-  ],
-  "features": [
-    "navigation.tabs",
-    "navigation.sections",
-    "navigation.top",
-    "search.suggest",
-    "search.highlight",
-    "content.code.copy"
   ]
 }
