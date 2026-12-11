@@ -177,13 +177,14 @@ jobs:
           print(f"{json.load(open('coverage-report/coverage.json'))['totals']['percent_covered']:.0f}")
           PYEOF
           )
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git clone --quiet --depth 1 \
             "https://x-access-token:${ASSETS_TOKEN}@github.com/Abyss-PlayerEG/godot-gdpm-assets.git" \
             assets-repo
           cp coverage-report/coverage.svg assets-repo/coverage.svg
           cd assets-repo
+          # 身份必须配在 cd 之后: git config 按仓库生效, clone 出来的是新仓库
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add coverage.svg
           if git diff --cached --quiet; then
             echo "coverage.svg unchanged — nothing to push"
