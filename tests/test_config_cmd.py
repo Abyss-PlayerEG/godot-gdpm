@@ -289,7 +289,8 @@ def test_open_oserror_prints_config_path(tmp_path, monkeypatch) -> None:
     assert result.exit_code == 0, result.output
     assert "Failed to open directory" in result.output
     assert "Config path:" in result.output
-    assert str(tmp_path / "config.toml") in result.output
+    # Rich 在 80 列处折行会把长路径截断成多行, 去掉换行后再匹配
+    assert str(tmp_path / "config.toml") in result.output.replace("\n", "")
 
 
 def test_set_unsupported_language_rejected(tmp_path, monkeypatch) -> None:

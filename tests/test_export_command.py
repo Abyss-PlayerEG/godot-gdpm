@@ -84,7 +84,8 @@ def test_export_manifest_with_custom_output(monkeypatch, tmp_path) -> None:
     assert result.exit_code == 0, result.output
     assert "6 plugin(s)" in result.output
     assert "2 local plugin(s)" in result.output
-    assert str(out) in result.output
+    # Rich 在 80 列处折行会把长路径截断成多行, 去掉换行后再匹配
+    assert str(out) in result.output.replace("\n", "")
 
     manifest = _read_manifest(out)
     assert manifest["version"] == 1
