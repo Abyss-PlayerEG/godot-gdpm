@@ -29,6 +29,7 @@
 
 ## 待开发
 
+- [ ] [Agent 就绪与多源安装](todo/Agent就绪与多源安装.md) — 外部 a2 建议整理（2026-12-18）：①Agent 接口（`--no-input`/写命令 `--json`/结构化错误码/幂等回滚——`--yes` 五命令已挂、`--json` 已有三命令）②多源安装（`--git`/`--release`/`--path`，展开[插件命令可用性](todo/插件命令可用性.md) P3 的 `add --git`）③锁文件操作日志（来源/哈希/时间/会话 ID + 格式稳定承诺）④依赖解析渐进策略（策略层归入[质量与安全加固](todo/质量与安全加固.md) P1-2）——**待拍板**
 - [ ] [API 查询并发化](todo/API查询并发化.md) — lock/status/update 串行查询改 gather（目标 10 依赖 lock <3s）
 - [ ] [远程版本列表缓存](todo/远程版本列表缓存.md) — `godot list -r` 结果缓存到 `cache/metadata/godot_versions.json`（fetched_at/body/url + 24h TTL + 离线降级）（**设计已定，待实现**）
 - [ ] tests/ 纳入 mypy — 163 个未标注的测试函数参数（24 个文件），需逐个补 fixture 类型（`pytest.MonkeyPatch`、`Path` 等）；测试现由 ruff/format/pytest/pylint 覆盖
