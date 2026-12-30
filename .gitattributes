@@ -1,5 +1,8 @@
-# Shell scripts and Python: LF
+# Shell scripts and Python: LF (CRLF breaks shebangs on Unix)
 *.sh    text eol=lf
+*.bash  text eol=lf
+*.zsh   text eol=lf
+*.fish  text eol=lf
 *.py    text eol=lf
 *.toml  text eol=lf
 *.json  text eol=lf
