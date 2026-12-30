@@ -8,3 +8,4 @@
 # Windows batch scripts: CRLF (cmd.exe expects CRLF for labels/goto)
 *.bat   text eol=crlf
 *.cmd   text eol=crlf
+*.ps1   text eol=crlf
